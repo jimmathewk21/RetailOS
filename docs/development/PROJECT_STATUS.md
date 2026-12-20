@@ -7,15 +7,18 @@ RetailOS 2.0 will combine retail operations and analytics with evaluated AI reco
 | 0D | Accepted | [Static repository audit](STAGE_0D_STATIC_AUDIT.md) |
 | 0E.1 | Accepted | [Isolated environment and dependency results](STAGE_0E1_ENVIRONMENT_VERIFICATION.md) |
 | 0E.2 | Accepted | [Data pipeline and warehouse runtime verification](STAGE_0E2_DATA_PIPELINE_WAREHOUSE_VERIFICATION.md) |
-| 0E.3 | Audit complete, pending owner acceptance | [KPI and API runtime verification](STAGE_0E3_KPI_API_RUNTIME_VERIFICATION.md) |
-| 0E.4 | Proposed | Verify service lifecycle, DuckDB ownership and recovery with bounded, disposable local fixtures |
-| Later 0E checkpoints | Pending | Model behavior, browser verification and resource measurements |
+| 0E.3 | Accepted | [KPI and API runtime verification](STAGE_0E3_KPI_API_RUNTIME_VERIFICATION.md) |
+| 0E.4 | Audit complete, pending owner acceptance | [Service lifecycle, concurrency and recovery audit](STAGE_0E4_SERVICE_CONCURRENCY_RECOVERY_AUDIT.md) |
+| 0E.5 | Proposed | Audit ML inputs, decisions and alert behavior under separately approved limits |
+| Later 0E checkpoints | Pending | Browser verification and broader resource measurements |
 | Modernization | Pending | Define operational workflows and data ownership, evaluate architecture options, then implement and package in accepted substages |
 
 ## Critical blockers
 
 - The historical warehouse, batch scheduler and simulated order stream have separate data paths. Establish a single source for operational transactions and agree how those transactions update analytical facts.
-- Several processes open the same DuckDB file directly. Stage 0E.2 confirmed that a late rebuild failure erases previously loaded shipments. The combined builder also fails at shipment registration with the resolved DuckDB 2.0.1 connection.
+- Stage 0E.4 confirmed that an independent scheduler connection blocks API reads and streaming writes. Health still reports success. A startup lock can leave role views unavailable until restart. Centralize write ownership and define readiness and recovery before running these services together.
+- The scheduler fails before dispatch without a running event loop. Independent batch jobs can report success after export failure. A matched live order left sales and stock unchanged, and a committed order missed its subscriber. The training-enabled stream constructor remains untested.
+- Interrupted replacement left sales missing or inventory empty. The combined DuckDB 2.0.1 build still fails at shipment registration and loses all 23 previously loaded shipments in the synthetic fixture. A safe publication boundary and tested recovery procedure are required.
 - Default demo credentials, browser-exposed keys and incomplete store isolation prevent use with real business data.
 - The decision feed labels recommendations as executed without a corresponding order, transfer or stock movement.
 - With pandas 3.1.2, the CSV cleaner fails on the date comparison. Runtime checks confirmed null customer surrogate keys, duplicate current versions, store-key reassignment and sales duplication on partition replay.
