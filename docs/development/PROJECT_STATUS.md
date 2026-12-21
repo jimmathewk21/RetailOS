@@ -8,22 +8,23 @@ RetailOS 2.0 will combine retail operations and analytics with evaluated AI reco
 | 0E.1 | Accepted | [Isolated environment and dependency results](STAGE_0E1_ENVIRONMENT_VERIFICATION.md) |
 | 0E.2 | Accepted | [Data pipeline and warehouse runtime verification](STAGE_0E2_DATA_PIPELINE_WAREHOUSE_VERIFICATION.md) |
 | 0E.3 | Accepted | [KPI and API runtime verification](STAGE_0E3_KPI_API_RUNTIME_VERIFICATION.md) |
-| 0E.4 | Audit complete, pending owner acceptance | [Service lifecycle, concurrency and recovery audit](STAGE_0E4_SERVICE_CONCURRENCY_RECOVERY_AUDIT.md) |
-| 0E.5 | Proposed | Audit ML inputs, decisions and alert behavior under separately approved limits |
-| Later 0E checkpoints | Pending | Browser verification and broader resource measurements |
+| 0E.4 | Accepted | [Service lifecycle, concurrency and recovery audit](STAGE_0E4_SERVICE_CONCURRENCY_RECOVERY_AUDIT.md) |
+| 0E.5 | Audit complete, pending owner acceptance | [ML, decision and alert runtime audit](STAGE_0E5_ML_DECISION_ALERT_RUNTIME_AUDIT.md) |
+| 0E.6 | Proposed | Verify frontend and dashboard rendering, error states, permissions and controls in a browser |
+| Later 0E checkpoints | Pending | Broader resource measurements and remaining platform checks |
 | Modernization | Pending | Define operational workflows and data ownership, evaluate architecture options, then implement and package in accepted substages |
 
 ## Critical blockers
 
 - The historical warehouse, batch scheduler and simulated order stream have separate data paths. Establish a single source for operational transactions and agree how those transactions update analytical facts.
 - Stage 0E.4 confirmed that an independent scheduler connection blocks API reads and streaming writes. Health still reports success. A startup lock can leave role views unavailable until restart. Centralize write ownership and define readiness and recovery before running these services together.
-- The scheduler fails before dispatch without a running event loop. Independent batch jobs can report success after export failure. A matched live order left sales and stock unchanged, and a committed order missed its subscriber. The training-enabled stream constructor remains untested.
+- The scheduler fails before dispatch without a running event loop. Independent batch jobs can report success after export failure. A matched live order left sales and stock unchanged, and a committed order missed its subscriber. Stage 0E.5 verified training-enabled streaming on synthetic data, repeated alerts and a generator that outlives server cancellation.
 - Interrupted replacement left sales missing or inventory empty. The combined DuckDB 2.0.1 build still fails at shipment registration and loses all 23 previously loaded shipments in the synthetic fixture. A safe publication boundary and tested recovery procedure are required.
 - Default demo credentials, browser-exposed keys and incomplete store isolation prevent use with real business data.
-- The decision feed labels recommendations as executed without a corresponding order, transfer or stock movement.
+- All 34 recommendations returned in the Stage 0E.5 decision API probes were labeled executed without matching business transactions. Concurrent predictions reused one ID, the workbench ranked Low before Critical and the Reorder button left the database unchanged.
 - With pandas 3.1.2, the CSV cleaner fails on the date comparison. Runtime checks confirmed null customer surrogate keys, duplicate current versions, store-key reassignment and sales duplication on partition replay.
 - Stage 0E.3 exercised all nine KPI categories and 17 registered routes. Turnover mixes store and chain aggregation, growth skips empty months, and customer-day baskets merge separate orders. Null or zero values cause HTTP 500 on several routes, and the health route reports success with an uninitialized warehouse.
-- The current models learn formulas from their input features and have no held-out evaluation.
+- Both models learn formulas from their inputs and use all-history line statistics labeled as seven-day demand. The application has no held-out evaluation. On one independent synthetic horizon, the classifier missed 73 of 119 shortages. No real-world accuracy is established. Retraining did not replace the resident stream model.
 - Dependency resolution, fresh setup and frontend checks are tracked in the 0E.1 report. The desktop stack remains undecided.
 
 ## Git policy
