@@ -1,0 +1,16 @@
+:root { font-family: "Segoe UI", system-ui, sans-serif; color: #19352e; background: #f4f6f0; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+header { display: flex; align-items: center; gap: 1.5rem; padding: 1.1rem 5vw; background: #123c32; color: #ecf4ef; }
+.brand { font-size: 1.55rem; font-weight: 700; letter-spacing: -.06em; }
+header > :last-child { border-left: 1px solid #77998c; padding-left: 1.5rem; }
+section { max-width: 56rem; margin: clamp(2rem, 7vh, 5rem) auto; padding: 0 1.5rem; }
+h1 { font-size: clamp(2.4rem, 5vw, 4rem); font-weight: 600; letter-spacing: -.06em; margin: 0 0 1.8rem; }
+article { padding: clamp(1.5rem, 4vw, 3rem); border: 1px solid #c6d5c9; border-radius: .9rem; background: #fff; }
+h2 { font-size: 1.55rem; margin: 0 0 1.4rem; }
+dl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; border-bottom: 1px solid #dce4db; padding: .9rem 0; }
+dd { margin: 0; font-weight: 600; }
+p { color: #4a5f55; }
+button { margin-top: .5rem; padding: .65rem 1rem; font: inherit; font-weight: 600; border: 0; border-radius: .4rem; color: #fff; background: #175641; cursor: pointer; }
+button:disabled { opacity: .65; }
+button:focus-visible { outline: 3px solid #b76817; outline-offset: 3px; }
