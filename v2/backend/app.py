@@ -15,6 +15,10 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .config import Settings
 from .accounts import accounts_router
+from .catalog import catalog_router
+from .demo import demo_router
+from .inventory import inventory_router
+from .orders import orders_router
 from .storage import Storage
 
 
@@ -50,6 +54,10 @@ def create_app(settings: Settings):
     app.state.storage = storage
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     app.include_router(accounts_router(storage))
+    app.include_router(catalog_router(storage))
+    app.include_router(inventory_router(storage))
+    app.include_router(orders_router(storage))
+    app.include_router(demo_router(storage))
 
     @app.middleware("http")
     async def response_headers(request: Request, call_next):

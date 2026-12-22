@@ -52,6 +52,9 @@ class PasswordChange(Input):
 class NewStore(Input):
     code: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,32}$")]
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    city: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] = ""
+    region: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] = ""
+    active: bool = True
 
 
 def set_access(db, user_id, data):
@@ -204,22 +207,22 @@ def accounts_router(storage):
             actor = principal(db, request)
             scope = actor.store_scope("analytics.read" if "analyst" in actor.roles else "retail.read")
             if scope is None:
-                rows = db.execute("SELECT id, code, name FROM stores ORDER BY code")
+                rows = db.execute("SELECT id, code, name, city, region, active FROM stores ORDER BY code")
             else:
-                rows = db.execute("""SELECT s.id, s.code, s.name FROM stores s
+                rows = db.execute("""SELECT s.id, s.code, s.name, s.city, s.region, s.active FROM stores s
                                      JOIN user_stores us ON us.store_id = s.id
                                      WHERE us.user_id = ? ORDER BY s.code""", (actor.id,))
-            return [{"id": sid, "code": code, "name": name} for sid, code, name in rows]
+            return [store_data(row) for row in rows]
 
     @router.get("/stores/{store_id}")
     def store(store_id: StoreId, request: Request):
         with storage.read() as db:
             actor = principal(db, request)
             actor.require("analytics.read" if "analyst" in actor.roles else "retail.read", store_id)
-            row = db.execute("SELECT id, code, name FROM stores WHERE id = ?", (store_id,)).fetchone()
+            row = db.execute("SELECT id, code, name, city, region, active FROM stores WHERE id = ?", (store_id,)).fetchone()
             if row is None:
                 raise HTTPException(404, "Store not found")
-            return dict(zip(("id", "code", "name"), row))
+            return store_data(row)
 
     @router.post("/stores", status_code=201)
     def create_store(data: NewStore, request: Request):
@@ -228,10 +231,31 @@ def accounts_router(storage):
             actor.require("stores.manage")
             store_id = uuid4().hex
             try:
-                db.execute("INSERT INTO stores VALUES (?, ?, ?)", (store_id, data.code, data.name))
+                db.execute("INSERT INTO stores(id, code, name, city, region, active) VALUES (?, ?, ?, ?, ?, ?)",
+                           (store_id, data.code, data.name, data.city, data.region, data.active))
             except sqlite3.IntegrityError:
                 raise HTTPException(409, "This store code is already in use") from None
             audit(db, "store.created", actor.id, store_id)
         return {"id": store_id}
 
+    @router.put("/stores/{store_id}")
+    def update_store(store_id: StoreId, data: NewStore, request: Request):
+        with storage.transaction() as db:
+            actor = principal(db, request)
+            actor.require("stores.manage")
+            try:
+                changed = db.execute("UPDATE stores SET code=?, name=?, city=?, region=?, active=? WHERE id=?",
+                                     (data.code, data.name, data.city, data.region, data.active, store_id)).rowcount
+            except sqlite3.IntegrityError:
+                raise HTTPException(409, "This store code is already in use") from None
+            if not changed:
+                raise HTTPException(404, "Store not found")
+            audit(db, "store.updated", actor.id, store_id)
+        return {"id": store_id}
+
     return router
+
+
+def store_data(row):
+    sid, code, name, city, region, active = row
+    return dict(id=sid, code=code, name=name, city=city, region=region, active=bool(active))

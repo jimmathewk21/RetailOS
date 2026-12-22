@@ -6,6 +6,7 @@ from pathlib import Path
 import duckdb
 
 from .identity_schema import IDENTITY_MIGRATION
+from .retail_schema import RETAIL_MIGRATION
 
 
 # Each entry is an immutable, ordered migration, applied in one transaction.
@@ -39,6 +40,7 @@ MIGRATIONS = (
         )""",
     ),
     IDENTITY_MIGRATION,
+    RETAIL_MIGRATION,
 )
 
 
