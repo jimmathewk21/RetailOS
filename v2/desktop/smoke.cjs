@@ -1,0 +1,43 @@
+// Node creates an isolated profile and checks the listener after Electron has exited.
+const { mkdtempSync, rmSync } = require("node:fs");
+const { tmpdir } = require("node:os");
+const path = require("node:path");
+const { runElectron } = require("./run.cjs");
+const assert = require("node:assert/strict");
+const { randomBytes } = require("node:crypto");
+
+async function verify(dir, password, restart = false) {
+  const child = runElectron([path.join(__dirname, "smoke-window.cjs"), ...(restart ? ["--retail-restart"] : [])], {
+    env: { ...process.env, RETAILOS_DATA_DIR: dir, RETAILOS_PORT: "0", RETAILOS_SMOKE_PASSWORD: password },
+    stdio: ["ignore", "pipe", "inherit"], windowsHide: true,
+  });
+  let output = "";
+  child.stdout.on("data", chunk => { output += chunk; });
+  const timer = setTimeout(() => child.kill(), 55000);
+  try {
+    const code = await new Promise((resolve, reject) => {
+      child.once("error", reject);
+      child.once("close", resolve);
+    });
+    assert.equal(code, 0, output);
+    const match = output.match(/SMOKE_READY (http:\/\/127\.0\.0\.1:\d+)/);
+    assert.ok(match, "Renderer did not confirm backend readiness");
+    await assert.rejects(fetch(match[1] + "/api/health", { signal: AbortSignal.timeout(2000) }));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function main() {
+  const dir = mkdtempSync(path.join(tmpdir(), "retailos-smoke-"));
+  try {
+    const password = randomBytes(32).toString("hex");
+    await verify(dir, password);
+    await verify(dir, password, true);
+    console.log("Desktop verified owner and staff access, demo data, stock receipt, posted order, ledger balance and order history after restart. Both listeners released.");
+  } finally {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
+  }
+}
+
+main().catch(err => { console.error(err); process.exitCode = 1; });

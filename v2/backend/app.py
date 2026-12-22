@@ -1,0 +1,119 @@
+import json
+import logging
+import os
+import secrets
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from .config import Settings
+from .accounts import accounts_router
+from .catalog import catalog_router
+from .demo import demo_router
+from .inventory import inventory_router
+from .orders import orders_router
+from .storage import Storage
+
+
+log = logging.getLogger("retailos")
+UI = Path(__file__).resolve().parents[1] / "ui" / "dist"
+
+
+def event(name, **fields):
+    log.info(json.dumps({"time": datetime.now(timezone.utc).isoformat(), "event": name, **fields}))
+
+
+def error(status, code, message, headers=None):
+    return JSONResponse({"error": {"code": code, "message": message}},
+                        status_code=status, headers=headers)
+
+
+def create_app(settings: Settings):
+    storage = Storage(settings.data_dir)
+    desktop_key = os.environ.get("RETAILOS_DESKTOP_KEY", "")
+
+    @asynccontextmanager
+    async def lifespan(app):
+        storage.open()
+        event("backend.ready")
+        try:
+            yield
+        finally:
+            storage.close()
+            event("backend.stopped")
+
+    app = FastAPI(title="RetailOS", lifespan=lifespan, docs_url=None, redoc_url=None,
+                  openapi_url=None)
+    app.state.storage = storage
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+    app.include_router(accounts_router(storage))
+    app.include_router(catalog_router(storage))
+    app.include_router(inventory_router(storage))
+    app.include_router(orders_router(storage))
+    app.include_router(demo_router(storage))
+
+    @app.middleware("http")
+    async def response_headers(request: Request, call_next):
+        path = request.url.path
+        if path.startswith("/api/") and path not in {"/api/health", "/api/ready"}:
+            supplied = request.headers.get("x-retailos-desktop", "").encode("latin-1")
+            origin = request.headers.get("origin")
+            expected_origin = f"http://{request.url.netloc}"
+            if len(desktop_key) < 32 or not secrets.compare_digest(supplied, desktop_key.encode()):
+                response = error(403, "desktop_required", "Open this workspace in RetailOS")
+            elif request.method not in {"GET", "HEAD"} and origin != expected_origin:
+                response = error(403, "origin_rejected", "Request origin does not match this workspace")
+            else:
+                response = await call_next(request)
+        else:
+            response = await call_next(request)
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; connect-src 'self'; script-src 'self'; style-src 'self'; "
+            "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+        )
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.exception_handler(HTTPException)
+    async def http_error(request, exc):
+        return error(exc.status_code, f"http_{exc.status_code}", str(exc.detail), exc.headers)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request, exc):
+        return error(422, "invalid_request", "Invalid request parameters")
+
+    @app.exception_handler(Exception)
+    async def internal_error(request, exc):
+        event("request.failed", kind=type(exc).__name__)
+        return error(500, "internal_error", "The request could not be completed")
+
+    @app.get("/api/health")
+    def health():
+        return {"status": "alive"}
+
+    @app.get("/api/ready")
+    def readiness():
+        try:
+            version = storage.check()
+        except Exception as exc:
+            event("storage.unavailable", kind=type(exc).__name__)
+            return error(503, "storage_unavailable", "Local storage is unavailable")
+        return {"status": "ready", "schema_version": version}
+
+    @app.get("/")
+    def index():
+        if not (UI / "index.html").is_file():
+            return error(503, "ui_missing", "Build the RetailOS frontend before launch")
+        return FileResponse(UI / "index.html")
+
+    app.mount("/assets", StaticFiles(directory=UI / "assets", check_dir=False), name="assets")
+    return app
