@@ -34,7 +34,7 @@ LEFT JOIN order_reversals r ON r.order_id=o.id
 """
 
 
-def post(db, store, actor, data):
+def post(db, store, actor, data, *, recorded_at=None):
     actor.require("retail.write", store)
     ordered = sorted((item.product_id, item.quantity) for item in data.items)
     if len({pid for pid, _ in ordered}) != len(ordered):
@@ -61,19 +61,19 @@ def post(db, store, actor, data):
         lines.append((pid, sku, name, qty, price, cost))
     oid = uuid4().hex
     total = sum(quantity * price for _, _, _, quantity, price, _ in lines)
-    db.execute("""INSERT INTO orders(id,store_id,customer_id,customer_name,actor_id,request_id,request_payload,total_minor)
-                  VALUES (?,?,?,?,?,?,?,?)""", (oid, store, data.customer_id, customer_name, actor.id,
-                                                data.request_id, payload, total))
+    db.execute("""INSERT INTO orders(id,store_id,customer_id,customer_name,actor_id,request_id,request_payload,total_minor,posted_at)
+                  VALUES (?,?,?,?,?,?,?,?,coalesce(?,CURRENT_TIMESTAMP))""",
+               (oid, store, data.customer_id, customer_name, actor.id, data.request_id, payload, total, recorded_at))
     db.executemany("""INSERT INTO order_items(order_id,product_id,sku,name,quantity,price_minor,cost_minor)
                       VALUES (?,?,?,?,?,?,?)""", ((oid, *line) for line in lines))
     for pid, _, _, qty, _, _ in lines:
-        movement(db, store, pid, -qty, "sale", "Order posted", oid, actor.id, order=oid)
+        movement(db, store, pid, -qty, "sale", "Order posted", oid, actor.id, order=oid, recorded_at=recorded_at)
     audit(db, "order.posted", actor.id, oid)
-    event(db, "order.posted", store, order=oid)
+    event(db, "order.posted", store, order=oid, recorded_at=recorded_at)
     return oid
 
 
-def reverse(db, store, order, actor, data):
+def reverse(db, store, order, actor, data, *, recorded_at=None):
     actor.require("orders.reverse", store)
     if db.execute("SELECT 1 FROM orders WHERE id=? AND store_id=?", (order, store)).fetchone() is None:
         raise HTTPException(404, "Order not found")
@@ -83,12 +83,12 @@ def reverse(db, store, order, actor, data):
             raise HTTPException(409, "The order was already reversed")
         return prior[0]
     rid = uuid4().hex
-    db.execute("INSERT INTO order_reversals(id,order_id,actor_id,reason) VALUES (?,?,?,?)",
-               (rid, order, actor.id, data.reason))
+    db.execute("""INSERT INTO order_reversals(id,order_id,actor_id,reason,reversed_at)
+                  VALUES (?,?,?,?,coalesce(?,CURRENT_TIMESTAMP))""", (rid, order, actor.id, data.reason, recorded_at))
     for pid, qty in db.execute("SELECT product_id,quantity FROM order_items WHERE order_id=?", (order,)).fetchall():
-        movement(db, store, pid, qty, "reversal", data.reason, rid, actor.id, order=order)
+        movement(db, store, pid, qty, "reversal", data.reason, rid, actor.id, order=order, recorded_at=recorded_at)
     audit(db, "order.reversed", actor.id, order)
-    event(db, "order.reversed", store, order=order)
+    event(db, "order.reversed", store, order=order, recorded_at=recorded_at)
     return rid
 
 

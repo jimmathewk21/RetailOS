@@ -43,6 +43,14 @@ MIGRATIONS = (
     IDENTITY_MIGRATION,
     RETAIL_MIGRATION,
     DATA_MIGRATION,
+    (
+        "ALTER TABLE inventory_movements ADD COLUMN unit_cost_minor INTEGER CHECK(unit_cost_minor >= 0)",
+        "UPDATE analytical_source SET revision=revision+1 WHERE singleton=1",
+        """CREATE TABLE analytics_demo_installation (
+               singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+               start_date TEXT NOT NULL, end_date TEXT NOT NULL
+           ) STRICT""",
+    ),
 )
 
 

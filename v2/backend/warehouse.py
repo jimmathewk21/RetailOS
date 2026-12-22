@@ -37,9 +37,9 @@ PROJECTIONS = (
      "SELECT store_id, product_id, quantity, threshold FROM inventory"),
     ("fact_inventory_movements", """id VARCHAR PRIMARY KEY, store_id VARCHAR, product_id VARCHAR, order_id VARCHAR,
        kind VARCHAR, quantity BIGINT, balance_after BIGINT, occurred_at TIMESTAMP, business_date DATE,
-       movement_sequence BIGINT""",
+       movement_sequence BIGINT, unit_cost_minor BIGINT""",
      """SELECT id, store_id, product_id, order_id, kind, quantity, balance_after, recorded_at, date(recorded_at),
-       rowid FROM inventory_movements"""),
+       rowid, unit_cost_minor FROM inventory_movements"""),
     ("fact_shipments", """id VARCHAR PRIMARY KEY, store_id VARCHAR, shipped_date DATE, promised_date DATE, delivered_date DATE""",
      "SELECT id, store_id, shipped_date, promised_date, delivered_date FROM shipments"),
 )
@@ -65,6 +65,7 @@ class Warehouse:
         with self.storage.publication() as target:
             for name, ddl, _ in PROJECTIONS:
                 target.execute(f"CREATE TABLE IF NOT EXISTS {name} ({ddl})")
+            target.execute("ALTER TABLE fact_inventory_movements ADD COLUMN IF NOT EXISTS unit_cost_minor BIGINT")
             target.execute("""CREATE TABLE IF NOT EXISTS dim_date (
                               date DATE PRIMARY KEY, year INTEGER, month INTEGER, day INTEGER, iso_weekday INTEGER)""")
             target.execute("""CREATE TABLE IF NOT EXISTS publication_checkpoint (

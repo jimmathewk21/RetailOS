@@ -31,12 +31,14 @@ def active_record(db, table, identifier, label):
         raise HTTPException(409, f"{label} is inactive")
 
 
-def event(db, kind, store, *, order=None, movement=None):
-    db.execute("""INSERT INTO retail_events(id,kind,version,store_id,order_id,movement_id)
-                  VALUES (?, ?, 1, ?, ?, ?)""", (uuid4().hex, kind, store, order, movement))
+def event(db, kind, store, *, order=None, movement=None, recorded_at=None):
+    db.execute("""INSERT INTO retail_events(id,kind,version,store_id,order_id,movement_id,recorded_at)
+                  VALUES (?, ?, 1, ?, ?, ?, coalesce(?, CURRENT_TIMESTAMP))""",
+               (uuid4().hex, kind, store, order, movement, recorded_at))
 
 
-def movement(db, store, product, quantity, kind, reason, reference, actor, *, order=None, request_id=None):
+def movement(db, store, product, quantity, kind, reason, reference, actor, *,
+             order=None, request_id=None, recorded_at=None):
     db.execute("INSERT INTO inventory(store_id, product_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
                (store, product))
     result = db.execute("""UPDATE inventory SET quantity=quantity+?
@@ -45,10 +47,13 @@ def movement(db, store, product, quantity, kind, reason, reference, actor, *, or
     if result is None:
         raise HTTPException(409, "Insufficient stock" if quantity < 0 else "Inventory quantity exceeds the supported limit")
     mid = uuid4().hex
+    cost = db.execute("SELECT cost_minor FROM products WHERE id=?", (product,)).fetchone()[0]
     db.execute("""INSERT INTO inventory_movements
-                  (id,store_id,product_id,quantity,balance_after,kind,reason,reference,actor_id,order_id,request_id)
-                  VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-               (mid, store, product, quantity, result[0], kind, reason, reference, actor, order, request_id))
+                  (id,store_id,product_id,quantity,balance_after,kind,reason,reference,actor_id,order_id,request_id,
+                   recorded_at,unit_cost_minor)
+                  VALUES (?,?,?,?,?,?,?,?,?,?,?,coalesce(?,CURRENT_TIMESTAMP),?)""",
+               (mid, store, product, quantity, result[0], kind, reason, reference, actor, order, request_id,
+                recorded_at, cost))
     return mid, result[0]
 
 
