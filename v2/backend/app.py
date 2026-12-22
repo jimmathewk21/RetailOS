@@ -23,6 +23,8 @@ from .demo import demo_router
 from .inventory import inventory_router
 from .ingestion import ingestion_router
 from .orders import orders_router
+from .predictive import Trainer, predictive_router
+from .predictive_demo import predictive_demo_router
 from .storage import Storage
 from .warehouse import Warehouse, warehouse_router
 
@@ -43,6 +45,7 @@ def error(status, code, message, headers=None):
 def create_app(settings: Settings):
     storage = Storage(settings.data_dir)
     warehouse = Warehouse(storage)
+    trainer = Trainer(storage)
     desktop_key = os.environ.get("RETAILOS_DESKTOP_KEY", "")
 
     @asynccontextmanager
@@ -50,6 +53,7 @@ def create_app(settings: Settings):
         storage.open()
         try:
             warehouse.initialize()
+            trainer.initialize()
             stopped = asyncio.Event()
             auto_publish = asyncio.create_task(warehouse.refresh_loop(stopped))
             event("backend.ready")
@@ -58,6 +62,7 @@ def create_app(settings: Settings):
             finally:
                 stopped.set()
                 await auto_publish
+                await asyncio.to_thread(trainer.close)
         finally:
             storage.close()
             event("backend.stopped")
@@ -75,6 +80,8 @@ def create_app(settings: Settings):
     app.include_router(warehouse_router(storage, warehouse))
     app.include_router(analytics_router(storage))
     app.include_router(analytics_demo_router(storage))
+    app.include_router(predictive_router(storage, trainer))
+    app.include_router(predictive_demo_router(storage))
 
     @app.middleware("http")
     async def response_headers(request: Request, call_next):

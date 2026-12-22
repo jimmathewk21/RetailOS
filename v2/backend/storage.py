@@ -8,6 +8,7 @@ import duckdb
 from .identity_schema import IDENTITY_MIGRATION
 from .data_schema import DATA_MIGRATION
 from .retail_schema import RETAIL_MIGRATION
+from .predictive_schema import PREDICTIVE_MIGRATION
 
 
 # Each entry is an immutable, ordered migration, applied in one transaction.
@@ -51,6 +52,7 @@ MIGRATIONS = (
                start_date TEXT NOT NULL, end_date TEXT NOT NULL
            ) STRICT""",
     ),
+    PREDICTIVE_MIGRATION,
 )
 
 
