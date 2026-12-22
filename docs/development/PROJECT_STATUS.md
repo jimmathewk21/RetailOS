@@ -9,8 +9,9 @@ RetailOS 2.0 will combine retail operations and analytics with evaluated AI reco
 | 0E.2 | Accepted | [Data pipeline and warehouse runtime verification](STAGE_0E2_DATA_PIPELINE_WAREHOUSE_VERIFICATION.md) |
 | 0E.3 | Accepted | [KPI and API runtime verification](STAGE_0E3_KPI_API_RUNTIME_VERIFICATION.md) |
 | 0E.4 | Accepted | [Service lifecycle, concurrency and recovery audit](STAGE_0E4_SERVICE_CONCURRENCY_RECOVERY_AUDIT.md) |
-| 0E.5 | Audit complete, pending owner acceptance | [ML, decision and alert runtime audit](STAGE_0E5_ML_DECISION_ALERT_RUNTIME_AUDIT.md) |
-| 0E.6 | Proposed | Verify frontend and dashboard rendering, error states, permissions and controls in a browser |
+| 0E.5 | Accepted | [ML, decision and alert runtime audit](STAGE_0E5_ML_DECISION_ALERT_RUNTIME_AUDIT.md) |
+| 0E.6 | Audit complete, pending owner acceptance | [Frontend and dashboard runtime verification](STAGE_0E6_FRONTEND_DASHBOARD_RUNTIME_VERIFICATION.md) |
+| 0E.7 | Proposed | Measure bounded resource use, startup, latency and recovery on representative workloads |
 | Later 0E checkpoints | Pending | Broader resource measurements and remaining platform checks |
 | Modernization | Pending | Define operational workflows and data ownership, evaluate architecture options, then implement and package in accepted substages |
 
@@ -22,6 +23,7 @@ RetailOS 2.0 will combine retail operations and analytics with evaluated AI reco
 - Interrupted replacement left sales missing or inventory empty. The combined DuckDB 2.0.1 build still fails at shipment registration and loses all 23 previously loaded shipments in the synthetic fixture. A safe publication boundary and tested recovery procedure are required.
 - Default demo credentials, browser-exposed keys and incomplete store isolation prevent use with real business data.
 - All 34 recommendations returned in the Stage 0E.5 decision API probes were labeled executed without matching business transactions. Concurrent predictions reused one ID, the workbench ranked Low before Critical and the Reorder button left the database unchanged.
+- Stage 0E.6 reproduced nine current-day orders displayed as zero, stale KPI cards until reload, and approval history inconsistent with the selected request. The browser also labeled a stale zero-unit recommendation executed. These controls and displays require verified state before operational use.
 - With pandas 3.1.2, the CSV cleaner fails on the date comparison. Runtime checks confirmed null customer surrogate keys, duplicate current versions, store-key reassignment and sales duplication on partition replay.
 - Stage 0E.3 exercised all nine KPI categories and 17 registered routes. Turnover mixes store and chain aggregation, growth skips empty months, and customer-day baskets merge separate orders. Null or zero values cause HTTP 500 on several routes, and the health route reports success with an uninitialized warehouse.
 - Both models learn formulas from their inputs and use all-history line statistics labeled as seven-day demand. The application has no held-out evaluation. On one independent synthetic horizon, the classifier missed 73 of 119 shortages. No real-world accuracy is established. Retraining did not replace the resident stream model.
