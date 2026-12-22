@@ -1,6 +1,7 @@
 const { app, BrowserWindow, session } = require("electron");
 const { existsSync } = require("node:fs");
 const { spawn } = require("node:child_process");
+const { randomBytes } = require("node:crypto");
 const { createInterface } = require("node:readline");
 const path = require("node:path");
 
@@ -9,10 +10,11 @@ let backend;
 let finished;
 let quitting = false;
 
-function startBackend(onFailure) {
+function startBackend(onFailure, desktopKey) {
   const python = process.platform === "win32" ? "Scripts/python.exe" : "bin/python";
   backend = spawn(path.join(root, ".venv", python), ["-m", "backend", "--managed"], {
     cwd: root, windowsHide: true, stdio: ["pipe", "pipe", "inherit"],
+    env: { ...process.env, RETAILOS_DESKTOP_KEY: desktopKey },
   });
   backend.stdin.on("error", () => {}); // A failed startup may already have closed its pipe.
   finished = new Promise(resolve => backend.once("close", resolve));
@@ -59,19 +61,31 @@ async function launch({ show = true, onFailure }) {
   if (!existsSync(path.join(root, "ui", "dist", "index.html"))) {
     throw new Error("Build the workspace first with npm run build.");
   }
-  const origin = await startBackend(onFailure);
+  const desktopKey = randomBytes(32).toString("hex");
+  const origin = await startBackend(onFailure, desktopKey);
   if (quitting) throw new Error("Startup cancelled.");
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-  session.defaultSession.setPermissionCheckHandler(() => false);
+  const workspaceSession = session.fromPartition("retailos-workspace");
+  await workspaceSession.setProxy({ mode: "direct" });
+  workspaceSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  workspaceSession.setPermissionCheckHandler(() => false);
+  workspaceSession.webRequest.onBeforeRequest((details, callback) => {
+    callback({ cancel: new URL(details.url).origin !== origin });
+  });
+  workspaceSession.webRequest.onBeforeSendHeaders({ urls: [origin + "/api/*"] }, (details, callback) => {
+    callback({ requestHeaders: { ...details.requestHeaders, "X-RetailOS-Desktop": desktopKey } });
+  });
   const window = new BrowserWindow({
     title: "RetailOS", width: 1100, height: 760, minWidth: 640, minHeight: 480,
     backgroundColor: "#f4f6f0", show: false, autoHideMenuBar: true,
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+    webPreferences: { session: workspaceSession, sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   window.webContents.on("will-navigate", (event, url) => {
     if (new URL(url).origin !== origin) event.preventDefault();
   });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  window.webContents.on("will-redirect", (event, url) => {
+    if (new URL(url).origin !== origin) event.preventDefault();
+  });
   await window.loadURL(origin);
   if (show) window.show();
   return { window, origin };

@@ -23,7 +23,7 @@ async function main() {
     const match = output.match(/SMOKE_READY (http:\/\/127\.0\.0\.1:\d+)/);
     assert.ok(match, "Renderer did not confirm backend readiness");
     await assert.rejects(fetch(match[1] + "/api/health", { signal: AbortSignal.timeout(2000) }));
-    console.log("Desktop renderer connected, rechecked storage and closed the backend listener.");
+    console.log("Desktop enrolled the owner, checked storage, signed in and out, opened user management and released its listener.");
   } finally {
     clearTimeout(timer);
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });

@@ -13,23 +13,68 @@ function fail(err) {
 launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
   const contents = window.webContents;
   const result = await contents.executeJavaScript(`(async () => {
-    async function ready() {
-      for (let i = 0; i < 100; i++) {
-        if (document.querySelector("h2")?.textContent === "Workspace ready") return;
+    async function waitFor(test) {
+      for (let i = 0; i < 200; i++) {
+        if (test()) return;
         await new Promise(resolve => setTimeout(resolve, 50));
       }
-      throw Error("Readiness did not render");
+      throw Error("Expected desktop screen did not render: " + document.body.innerText.slice(0, 300));
     }
-    await ready();
-    document.querySelector("button").click();
-    await new Promise(resolve => setTimeout(resolve, 50));
-    await ready();
-    return { text: document.body.innerText, reads: performance.getEntriesByType("resource")
-      .filter(e => new URL(e.name).pathname === "/api/ready").length };
+    function click(text) {
+      const button = [...document.querySelectorAll("button")].find(item => item.textContent === text);
+      if (!button) throw Error("Missing control: " + text);
+      button.click();
+    }
+    function fill(name, value) {
+      const input = document.querySelector("[name=" + name + "]");
+      input.value = value;
+    }
+    const heading = text => document.querySelector("h1")?.textContent === text;
+    const ready = () => document.querySelector("h2")?.textContent === "Workspace ready";
+    const password = "Synthetic desktop " + crypto.randomUUID();
+    await waitFor(() => heading("Create the owner account"));
+    fill("username", "desktop-owner");
+    fill("password", password);
+    click("Create owner account");
+    await waitFor(ready);
+    const text = document.body.innerText;
+    const cookieHidden = !document.cookie.includes("retailos_session");
+    click("Check connection");
+    await waitFor(() => ready() && performance.getEntriesByType("resource")
+      .filter(e => new URL(e.name).pathname === "/api/ready").length >= 2);
+    click("Sign out");
+    await waitFor(() => heading("Sign in"));
+    fill("username", "DESKTOP-OWNER");
+    fill("password", password);
+    click("Sign in");
+    await waitFor(ready);
+    click("Users");
+    await waitFor(() => document.querySelector("h2")?.textContent === "User accounts");
+    fill("code", "TEST-EAST");
+    fill("name", "Synthetic East");
+    click("Add store identity");
+    await waitFor(() => document.querySelector("[name=store]"));
+    fill("username", "desktop-staff");
+    fill("password", password);
+    document.querySelector("[name=store]").click();
+    click("Create user");
+    await waitFor(() => document.body.innerText.includes("Account created."));
+    click("Sign out");
+    await waitFor(() => heading("Sign in"));
+    fill("username", "desktop-staff");
+    fill("password", password);
+    click("Sign in");
+    await waitFor(ready);
+    const staffLimited = ![...document.querySelectorAll("nav button")].some(item => item.textContent === "Users")
+      && document.querySelector(".identity").innerText.includes("Staff");
+    click("Sign out");
+    await waitFor(() => heading("Sign in"));
+    return { text, cookieHidden, staffLimited };
   })()`);
-  assert.match(result.text, /SQLite · schema 1/);
+  assert.match(result.text, /SQLite · schema 2/);
   assert.match(result.text, /DuckDB · connected/);
-  assert.ok(result.reads >= 2);
+  assert.ok(result.cookieHidden);
+  assert.ok(result.staffLimited);
   console.log("SMOKE_READY " + origin);
   window.close();
 }).catch(fail);
