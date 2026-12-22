@@ -20,11 +20,14 @@ from .analytics import analytics_router
 from .analytics_demo import analytics_demo_router
 from .catalog import catalog_router
 from .demo import demo_router
+from .decision_automation import DecisionAutomation, automation_router
+from .decisions import decision_router
 from .inventory import inventory_router
 from .ingestion import ingestion_router
 from .orders import orders_router
 from .predictive import Trainer, predictive_router
 from .predictive_demo import predictive_demo_router
+from .procurement import procurement_router
 from .storage import Storage
 from .warehouse import Warehouse, warehouse_router
 
@@ -46,6 +49,7 @@ def create_app(settings: Settings):
     storage = Storage(settings.data_dir)
     warehouse = Warehouse(storage)
     trainer = Trainer(storage)
+    automation = DecisionAutomation(storage)
     desktop_key = os.environ.get("RETAILOS_DESKTOP_KEY", "")
 
     @asynccontextmanager
@@ -54,14 +58,16 @@ def create_app(settings: Settings):
         try:
             warehouse.initialize()
             trainer.initialize()
+            automation.initialize()
             stopped = asyncio.Event()
             auto_publish = asyncio.create_task(warehouse.refresh_loop(stopped))
+            auto_decisions = asyncio.create_task(automation.loop(stopped))
             event("backend.ready")
             try:
                 yield
             finally:
                 stopped.set()
-                await auto_publish
+                await asyncio.gather(auto_publish, auto_decisions)
                 await asyncio.to_thread(trainer.close)
         finally:
             storage.close()
@@ -82,6 +88,9 @@ def create_app(settings: Settings):
     app.include_router(analytics_demo_router(storage))
     app.include_router(predictive_router(storage, trainer))
     app.include_router(predictive_demo_router(storage))
+    app.include_router(decision_router(storage))
+    app.include_router(procurement_router(storage))
+    app.include_router(automation_router(storage, automation))
 
     @app.middleware("http")
     async def response_headers(request: Request, call_next):

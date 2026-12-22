@@ -9,6 +9,7 @@ from .identity_schema import IDENTITY_MIGRATION
 from .data_schema import DATA_MIGRATION
 from .retail_schema import RETAIL_MIGRATION
 from .predictive_schema import PREDICTIVE_MIGRATION
+from .decision_schema import DECISION_MIGRATION
 
 
 # Each entry is an immutable, ordered migration, applied in one transaction.
@@ -53,6 +54,7 @@ MIGRATIONS = (
            ) STRICT""",
     ),
     PREDICTIVE_MIGRATION,
+    DECISION_MIGRATION,
 )
 
 
