@@ -1,5 +1,7 @@
 import json
 import logging
+import os
+import secrets
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -12,6 +14,7 @@ from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .config import Settings
+from .accounts import accounts_router
 from .storage import Storage
 
 
@@ -30,6 +33,7 @@ def error(status, code, message, headers=None):
 
 def create_app(settings: Settings):
     storage = Storage(settings.data_dir)
+    desktop_key = os.environ.get("RETAILOS_DESKTOP_KEY", "")
 
     @asynccontextmanager
     async def lifespan(app):
@@ -45,10 +49,23 @@ def create_app(settings: Settings):
                   openapi_url=None)
     app.state.storage = storage
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+    app.include_router(accounts_router(storage))
 
     @app.middleware("http")
     async def response_headers(request: Request, call_next):
-        response = await call_next(request)
+        path = request.url.path
+        if path.startswith("/api/") and path not in {"/api/health", "/api/ready"}:
+            supplied = request.headers.get("x-retailos-desktop", "").encode("latin-1")
+            origin = request.headers.get("origin")
+            expected_origin = f"http://{request.url.netloc}"
+            if len(desktop_key) < 32 or not secrets.compare_digest(supplied, desktop_key.encode()):
+                response = error(403, "desktop_required", "Open this workspace in RetailOS")
+            elif request.method not in {"GET", "HEAD"} and origin != expected_origin:
+                response = error(403, "origin_rejected", "Request origin does not match this workspace")
+            else:
+                response = await call_next(request)
+        else:
+            response = await call_next(request)
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; connect-src 'self'; script-src 'self'; style-src 'self'; "
             "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"

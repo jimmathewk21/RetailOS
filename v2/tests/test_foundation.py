@@ -22,8 +22,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @contextmanager
-def running(directory):
-    env = dict(os.environ, RETAILOS_DATA_DIR=str(directory), RETAILOS_PORT="0")
+def running(directory, **overrides):
+    env = {**os.environ, "RETAILOS_DATA_DIR": str(directory), "RETAILOS_PORT": "0", **overrides}
     with subprocess.Popen([sys.executable, "-m", "backend", "--managed"], cwd=ROOT,
                           env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           text=True) as child:
@@ -80,12 +80,12 @@ class FoundationTests(unittest.TestCase):
             conn.execute("INSERT INTO roles VALUES ('operator')")
             conn.execute("INSERT INTO user_roles VALUES ('missing-user', 'operator')")
         with db.transaction() as conn:
-            self.assertEqual(conn.execute("SELECT count(*) FROM roles").fetchone()[0], 0)
+            self.assertIsNone(conn.execute("SELECT id FROM roles WHERE id = 'operator'").fetchone())
             conn.execute("INSERT INTO roles VALUES ('operator')")
         db.close()
         db.open()
         with db.transaction() as conn:
-            self.assertEqual(conn.execute("SELECT id FROM roles").fetchall(), [("operator",)])
+            self.assertEqual(conn.execute("SELECT id FROM roles WHERE id = 'operator'").fetchone(), ("operator",))
             self.assertEqual(conn.execute("SELECT count(*) FROM users").fetchone()[0], 0)
 
     def test_newer_schema_is_preserved(self):
@@ -120,8 +120,8 @@ class FoundationTests(unittest.TestCase):
     def test_server_lifecycle_and_degraded_readiness(self):
         with running(self.directory) as port:
             self.assertEqual(get(port, "/api/health"), (200, {"status": "alive"}))
-            self.assertEqual(get(port, "/api/ready"), (200, {"status": "ready", "schema_version": 1}))
-            status, body = get(port, "/api/unknown")
+            self.assertEqual(get(port, "/api/ready"), (200, {"status": "ready", "schema_version": len(MIGRATIONS)}))
+            status, body = get(port, "/unknown")
             self.assertEqual((status, body["error"]["code"]), (404, "http_404"))
             with closing(sqlite3.connect(self.directory / "operations.sqlite3")) as conn:
                 conn.execute("INSERT INTO roles VALUES ('test-role')")
@@ -130,7 +130,7 @@ class FoundationTests(unittest.TestCase):
             self.assertNotEqual(probe.connect_ex(("127.0.0.1", port)), 0)
         with running(self.directory) as port:
             with closing(sqlite3.connect(self.directory / "operations.sqlite3")) as conn:
-                self.assertEqual(conn.execute("SELECT id FROM roles").fetchall(), [("test-role",)])
+                self.assertEqual(conn.execute("SELECT id FROM roles WHERE id = 'test-role'").fetchone(), ("test-role",))
                 conn.execute("PRAGMA user_version = 99")
             self.assertEqual(get(port, "/api/health")[0], 200)
             status, body = get(port, "/api/ready")

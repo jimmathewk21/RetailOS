@@ -5,6 +5,8 @@ from pathlib import Path
 
 import duckdb
 
+from .identity_schema import IDENTITY_MIGRATION
+
 
 # Each entry is an immutable, ordered migration, applied in one transaction.
 MIGRATIONS = (
@@ -36,6 +38,7 @@ MIGRATIONS = (
             recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )""",
     ),
+    IDENTITY_MIGRATION,
 )
 
 
@@ -64,6 +67,13 @@ class Storage:
             except BaseException:
                 db.rollback()
                 raise
+
+    @contextmanager
+    def read(self):
+        with closing(self._connect()) as db:
+            db.execute("PRAGMA query_only = ON")
+            db.execute("BEGIN")
+            yield db
 
     def open(self):
         self.directory.mkdir(parents=True, exist_ok=True)
