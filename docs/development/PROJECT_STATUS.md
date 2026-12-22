@@ -1,21 +1,30 @@
 # RetailOS 2.0 project status
 
-RetailOS 2.0 will combine retail operations and analytics with evaluated AI recommendations in an installable Windows and macOS application. The development branch is `retailos-v2`. The annotated `retailos-v2-baseline` tag preserves the original prototype at `18c919f1eaa9525678d90260af0f70e568f66400`.
+RetailOS V2 targets a functional, installable Windows desktop application by December 30, 2026, with December 31 reserved for emergencies. New implementation lives under `v2/` on `retailos-v2`. The annotated `retailos-v2-baseline` tag preserves the original prototype at `18c919f1eaa9525678d90260af0f70e568f66400`.
 
 | Stage | Status | Deliverable |
 |---|---|---|
+| 0A–0C | Accepted | Prior project checkpoints |
 | 0D | Accepted | [Static repository audit](STAGE_0D_STATIC_AUDIT.md) |
 | 0E.1 | Accepted | [Isolated environment and dependency results](STAGE_0E1_ENVIRONMENT_VERIFICATION.md) |
 | 0E.2 | Accepted | [Data pipeline and warehouse runtime verification](STAGE_0E2_DATA_PIPELINE_WAREHOUSE_VERIFICATION.md) |
 | 0E.3 | Accepted | [KPI and API runtime verification](STAGE_0E3_KPI_API_RUNTIME_VERIFICATION.md) |
 | 0E.4 | Accepted | [Service lifecycle, concurrency and recovery audit](STAGE_0E4_SERVICE_CONCURRENCY_RECOVERY_AUDIT.md) |
 | 0E.5 | Accepted | [ML, decision and alert runtime audit](STAGE_0E5_ML_DECISION_ALERT_RUNTIME_AUDIT.md) |
-| 0E.6 | Audit complete, pending owner acceptance | [Frontend and dashboard runtime verification](STAGE_0E6_FRONTEND_DASHBOARD_RUNTIME_VERIFICATION.md) |
-| 0E.7 | Proposed | Measure bounded resource use, startup, latency and recovery on representative workloads |
-| Later 0E checkpoints | Pending | Broader resource measurements and remaining platform checks |
-| Modernization | Pending | Define operational workflows and data ownership, evaluate architecture options, then implement and package in accepted substages |
+| 0E.6 | Accepted | [Frontend and dashboard runtime verification](STAGE_0E6_FRONTEND_DASHBOARD_RUNTIME_VERIFICATION.md) |
+| A | Implemented, pending owner acceptance | [Architecture, Windows launch instructions and foundation checks](V2_ARCHITECTURE.md) |
+| B | Next, awaiting approval | Desktop application lifecycle, local login, role permissions, store scope and database integration |
+| C | Planned | Product/store/customer management, orders, supply and transactional inventory |
+| D | Planned | Ingestion, validation, idempotency and analytical publication |
+| E | Planned | All nine original KPI categories and reconciled dashboards |
+| F | Planned | Demand forecasting, evaluated stockout predictions and reorder recommendations |
+| G | Planned | Approvals, verified decision execution, automation, alerts and audit history |
+| H | Planned | Integration, security, backup/recovery and Windows packaging |
+| I | Planned | End-to-end release tests, fixes and clean-machine acceptance |
 
-## Critical blockers
+The accelerated plan supersedes standalone 0E.7–0E.9. Carry outstanding security, resource and recovery checks into the relevant implementation stages and H/I. Advanced optimization, WhatsApp, conversational AI, macOS packaging and enterprise infrastructure are deferred.
+
+## Baseline findings carried into V2
 
 - The historical warehouse, batch scheduler and simulated order stream have separate data paths. Establish a single source for operational transactions and agree how those transactions update analytical facts.
 - Stage 0E.4 confirmed that an independent scheduler connection blocks API reads and streaming writes. Health still reports success. A startup lock can leave role views unavailable until restart. Centralize write ownership and define readiness and recovery before running these services together.
@@ -27,7 +36,7 @@ RetailOS 2.0 will combine retail operations and analytics with evaluated AI reco
 - With pandas 3.1.2, the CSV cleaner fails on the date comparison. Runtime checks confirmed null customer surrogate keys, duplicate current versions, store-key reassignment and sales duplication on partition replay.
 - Stage 0E.3 exercised all nine KPI categories and 17 registered routes. Turnover mixes store and chain aggregation, growth skips empty months, and customer-day baskets merge separate orders. Null or zero values cause HTTP 500 on several routes, and the health route reports success with an uninitialized warehouse.
 - Both models learn formulas from their inputs and use all-history line statistics labeled as seven-day demand. The application has no held-out evaluation. On one independent synthetic horizon, the classifier missed 73 of 119 shortages. No real-world accuracy is established. Retraining did not replace the resident stream model.
-- Dependency resolution, fresh setup and frontend checks are tracked in the 0E.1 report. The desktop stack remains undecided.
+- Dependency resolution, fresh setup and frontend checks for the original application are tracked in 0E.1. V2 uses separate project-local locks and environments.
 
 ## Git policy
 
