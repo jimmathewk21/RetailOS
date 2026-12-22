@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import os
@@ -18,8 +19,10 @@ from .accounts import accounts_router
 from .catalog import catalog_router
 from .demo import demo_router
 from .inventory import inventory_router
+from .ingestion import ingestion_router
 from .orders import orders_router
 from .storage import Storage
+from .warehouse import Warehouse, warehouse_router
 
 
 log = logging.getLogger("retailos")
@@ -37,14 +40,22 @@ def error(status, code, message, headers=None):
 
 def create_app(settings: Settings):
     storage = Storage(settings.data_dir)
+    warehouse = Warehouse(storage)
     desktop_key = os.environ.get("RETAILOS_DESKTOP_KEY", "")
 
     @asynccontextmanager
     async def lifespan(app):
         storage.open()
-        event("backend.ready")
         try:
-            yield
+            warehouse.initialize()
+            stopped = asyncio.Event()
+            auto_publish = asyncio.create_task(warehouse.refresh_loop(stopped))
+            event("backend.ready")
+            try:
+                yield
+            finally:
+                stopped.set()
+                await auto_publish
         finally:
             storage.close()
             event("backend.stopped")
@@ -58,6 +69,8 @@ def create_app(settings: Settings):
     app.include_router(inventory_router(storage))
     app.include_router(orders_router(storage))
     app.include_router(demo_router(storage))
+    app.include_router(ingestion_router(storage))
+    app.include_router(warehouse_router(storage, warehouse))
 
     @app.middleware("http")
     async def response_headers(request: Request, call_next):

@@ -6,6 +6,7 @@ from pathlib import Path
 import duckdb
 
 from .identity_schema import IDENTITY_MIGRATION
+from .data_schema import DATA_MIGRATION
 from .retail_schema import RETAIL_MIGRATION
 
 
@@ -41,6 +42,7 @@ MIGRATIONS = (
     ),
     IDENTITY_MIGRATION,
     RETAIL_MIGRATION,
+    DATA_MIGRATION,
 )
 
 
@@ -124,6 +126,13 @@ class Storage:
             except BaseException:
                 warehouse.rollback()
                 raise
+
+    @contextmanager
+    def analytical_read(self):
+        with self._lock:
+            if self._warehouse is None:
+                raise RuntimeError("Analytical store is closed")
+            yield self._warehouse
 
     def close(self):
         with self._lock:

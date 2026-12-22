@@ -52,6 +52,30 @@ def movement(db, store, product, quantity, kind, reason, reference, actor, *, or
     return mid, result[0]
 
 
+def record_stock_change(db, store_id, actor, data):
+    actor.require("inventory.write", store_id)
+    prior = db.execute("""SELECT id,balance_after,product_id,quantity,kind,reason,reference
+                          FROM inventory_movements WHERE store_id=? AND request_id=?""",
+                       (store_id, data.request_id)).fetchone()
+    if prior:
+        if prior[2:] != (data.product_id, data.quantity, data.kind, data.reason, data.reference):
+            raise HTTPException(409, "This request ID was already used for a different stock movement")
+        return {"id": prior[0], "balance_after": prior[1]}
+    active_record(db, "stores", store_id, "Store")
+    active_record(db, "products", data.product_id, "Product")
+    if data.quantity == 0 or (data.kind != "adjustment" and data.quantity < 0):
+        raise HTTPException(422, "Opening stock and receipts require a positive quantity. Adjustments cannot be zero.")
+    if data.kind == "opening" and db.execute(
+        "SELECT 1 FROM inventory_movements WHERE store_id=? AND product_id=?", (store_id, data.product_id)
+    ).fetchone():
+        raise HTTPException(409, "Opening stock is only available before the first movement")
+    mid, balance = movement(db, store_id, data.product_id, data.quantity, data.kind, data.reason,
+                            data.reference, actor.id, request_id=data.request_id)
+    audit(db, "inventory." + data.kind, actor.id, mid)
+    event(db, "inventory.changed", store_id, movement=mid)
+    return {"id": mid, "balance_after": balance}
+
+
 def inventory_router(storage):
     router = APIRouter(prefix="/api/stores/{store_id}/inventory")
 
@@ -83,28 +107,8 @@ def inventory_router(storage):
     @router.post("/movements", status_code=201)
     def change(store_id: StoreId, data: StockChange, request: Request):
         with storage.transaction() as db:
-            actor = principal(db, request)
-            actor.require("inventory.write", store_id)
-            prior = db.execute("""SELECT id,balance_after,product_id,quantity,kind,reason,reference
-                                  FROM inventory_movements WHERE store_id=? AND request_id=?""",
-                               (store_id, data.request_id)).fetchone()
-            if prior:
-                if prior[2:] != (data.product_id, data.quantity, data.kind, data.reason, data.reference):
-                    raise HTTPException(409, "This request ID was already used for a different stock movement")
-                return {"id": prior[0], "balance_after": prior[1]}
-            active_record(db, "stores", store_id, "Store")
-            active_record(db, "products", data.product_id, "Product")
-            if data.quantity == 0 or (data.kind != "adjustment" and data.quantity < 0):
-                raise HTTPException(422, "Opening stock and receipts require a positive quantity. Adjustments cannot be zero.")
-            if data.kind == "opening" and db.execute(
-                "SELECT 1 FROM inventory_movements WHERE store_id=? AND product_id=?", (store_id, data.product_id)
-            ).fetchone():
-                raise HTTPException(409, "Opening stock is only available before the first movement")
-            mid, balance = movement(db, store_id, data.product_id, data.quantity, data.kind, data.reason,
-                                    data.reference, actor.id, request_id=data.request_id)
-            audit(db, "inventory." + data.kind, actor.id, mid)
-            event(db, "inventory.changed", store_id, movement=mid)
-        return {"id": mid, "balance_after": balance}
+            result = record_stock_change(db, store_id, principal(db, request), data)
+        return result
 
     @router.put("/{product_id}/threshold")
     def set_threshold(store_id: StoreId, product_id: StoreId, data: Threshold, request: Request):
