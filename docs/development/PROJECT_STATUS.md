@@ -15,9 +15,9 @@ RetailOS V2 targets a functional, installable Windows desktop application by Dec
 | A | Accepted | [Architecture, Windows launch instructions and foundation checks](V2_ARCHITECTURE.md) |
 | B | Accepted | [Local enrollment, sessions, user administration and store permissions](V2_ARCHITECTURE.md#local-identity-and-access) |
 | C | Accepted | [Catalog, stock ledger, orders, reversals and publication markers](V2_ARCHITECTURE.md#retail-operations) |
-| D | Implementation and verification complete, pending owner acceptance | [Data Hub imports, quarantine and reconciled DuckDB publication](V2_ARCHITECTURE.md#data-hub) |
-| E | Next, awaiting approval | All nine original KPI categories and store-scoped dashboards |
-| F | Planned | Demand forecasting, evaluated stockout predictions and reorder recommendations |
+| D | Accepted | [Data Hub imports, quarantine and reconciled DuckDB publication](V2_ARCHITECTURE.md#data-hub) |
+| E | Implementation and verification complete, pending owner acceptance | [Nine KPI categories and store-scoped analytics](V2_ARCHITECTURE.md#analytics) |
+| F | Next, awaiting approval | Demand forecasting, evaluated stockout predictions and reorder recommendations |
 | G | Planned | Approvals, verified decision execution, automation, alerts and audit history |
 | H | Planned | Integration, security, backup/recovery and Windows packaging |
 | I | Planned | End-to-end release tests, fixes and clean-machine acceptance |

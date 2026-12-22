@@ -29,7 +29,7 @@ Electron owns one Python sidecar. FastAPI initializes both stores before announc
 
 | Boundary | Decision and trade-off |
 |---|---|
-| Shell and UI | Electron keeps a consistent Windows renderer at the cost of a larger installer. React with plain CSS keeps this first screen small. Use Recharts in E when analytical views exist. |
+| Shell and UI | Electron keeps a consistent Windows renderer at the cost of a larger installer. The analytics workspace uses React, native tables and CSS charts with the existing dependency lock. |
 | Operational writes | SQLite is authoritative. Each write unit uses its own connection with foreign keys, WAL and an explicit transaction. The versioned migrations and `PRAGMA user_version` advance together. A future schema version fails startup. |
 | Analytical writes | One backend process owns DuckDB. Its publication context serializes each snapshot transaction. A competing backend on the same data directory fails startup. The published tables and checkpoint commit together. SQLite commits independently. |
 | Service boundary | `/api/health` reports process liveness. `/api/ready` probes SQLite schema/access and the DuckDB connection. A failed check returns HTTP 503 with an error code and message. The UI shows the observation time and offers a fresh check. |
@@ -44,7 +44,7 @@ Migration 1 establishes users, roles, permission relationships and audit events.
 | B · identity | Users have unique case-insensitive login names. Foreign keys and composite keys enforce unique memberships and grants. A single transaction enrolls the first owner and sets the one-time marker. Changing access requires an owner and preserves at least one active owner. |
 | C · retail | Migration 3 extends existing stores and adds product and customer identities, store-product balances, immutable sales lines, linked reversals, inventory movements and versioned retail events. Deactivation preserves history. |
 | C/G · supply | Supplier purchase orders have item lines. Shipments reference the originating order or transfer; transfers have distinct source and destination stores. Receipt/dispatch posts its linked movements once. |
-| D/E · ingestion and analytics | Migration 4 adds imports, quarantined rows, stable source receipts, shipment observations and a transactional source revision. Stage E will consume published facts through scoped analytical queries. |
+| D/E · ingestion and analytics | Migration 4 adds imports, quarantined rows, stable source receipts, shipment observations and a transactional source revision. Migration 5 adds inventory cost observations and the analytics demo marker. |
 | F/G · decisions | Predictions record model version, input time and horizon. Recommendations reference predictions. Approvals reference one recommendation and actor. Execution references one approved decision and one committed business transaction through a unique key. Alerts record severity, entity, deduplication identity, acknowledgement and resolution. Record the audit event with each state change. |
 
 ## Local identity and access
@@ -104,7 +104,27 @@ One serialized DuckDB writer publishes a full snapshot in bounded insert batches
 | `fact_inventory`, `fact_inventory_movements` | One current balance per store/product and one row per recorded movement. History starts with recorded movements. |
 | `fact_shipments` | One row per explicitly imported shipment. Incomplete shipments retain a null delivery date. |
 
-Parquet, historical sales backfill, procurement, and a true historical dimension audit trail are deferred. Stage E can derive the nine KPI categories from this model, with explicit period, returns, active-customer and completed-shipment definitions. Full snapshots favor correctness for the local release. Larger datasets may require incremental publication.
+Parquet, historical sales backfill, procurement, and a true historical dimension audit trail are deferred. Full snapshots favor correctness for the local release. Larger datasets may require incremental publication.
+
+## Analytics
+
+Open **Analytics** as owner, manager or analyst. Managers and analysts see only their assigned stores. Staff have no access. Date ranges are inclusive UTC days, limited to 366 days. Apply store, city, product, category and ranking filters together. The backend authorizes the store selection and applies the scope before aggregating DuckDB facts. One writer lock keeps a report and its publication checkpoint consistent. Reload fetches the latest published snapshot. Owners can publish pending changes from the dashboard.
+
+| KPI | Definition |
+|---|---|
+| Revenue | Daily and monthly signed sales at historical prices and costs. Posted order and reversal counts appear separately. Average order value uses posted revenue and posted orders. Margin requires positive net revenue. Month growth compares adjacent complete calendar months in the range; a zero or negative prior month has no growth rate. |
+| City and store | Current published city assignments, signed sales, net units and posted order counts. Contribution divides by positive filtered net revenue. |
+| Products | Revenue, units and gross profit ranked by product, plus category aggregates. Rankings and pairs accept limits from 1 to 50. |
+| Inventory | Period net cost of goods sold divided by mean daily aggregate closing value across included store/product pairs. Each closing value uses the last evidenced quantity and movement-time cost. Movement costs before migration 5 remain unknown. Missing coverage, nonpositive valuation or negative period cost suppresses turnover. Current active balances and stock exceptions are labeled separately. |
+| Delivery | Cohort by shipped date. Completions and on-time rates use deliveries observed by the report cutoff. Pending shipments are overdue when promised before the cutoff. Product/category filters have no delivery meaning because shipment rows have no product link. |
+| Seasonal demand | Calendar-aligned monthly net units, by category and ranked product. The dashboard labels it historical demand. |
+| Customer acquisition | Stable IDs and the earliest visible purchase among selected authorized locations across the available history. Reversed orders and anonymous customers are excluded. Product selection filters activity without redefining first purchase. Earlier unobserved purchases can change acquisition classification. |
+| Historical customer value | Signed realized revenue and gross profit for identified customers. Average value divides by distinct customers with signed activity. Frequency and repeat-buyer share use qualifying, unreversed purchases in the selected period. |
+| Market baskets | Actual unreversed order IDs, including single-item orders in the denominator. Report shows frequency, support, both directions of confidence and lift. Product/category filters choose baskets containing a matching item and pairs with at least one matching item. |
+
+For a repeat-safe synthetic demonstration, use a dedicated application data directory. Sign in as owner, open **Analytics**, choose **Load analytics demo**, then **Publish analytics**. This creates two stores and cities, two products, three customers, seven sales with repeat and same-day orders, one reversal, four months of inventory evidence and three shipment observations. It selects four completed calendar months relative to installation. The demo records use the retail transaction services and shipment import rules. The reserved codes are checked before any existing record could be changed.
+
+Verification reconciled ₹32.30 net revenue, ₹13.00 cost, ₹19.30 gross profit, 15 net units, seven posted orders and one reversal. The inventory valuation matched an independent daily sum across both stores; clearing the opening costs made turnover unavailable. Two completed shipments averaged four days, with 50% on time. The product pair occurred twice in six eligible orders, with lift 0.8. The Electron workflow verifies demo publication, visible chart bars, city filtering, baskets and reload.
 
 ## Verification and release gates
 
