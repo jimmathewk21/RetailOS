@@ -12,7 +12,9 @@ npm.cmd start
 
 Setup installs wheels into `.venv`, installs the npm lock with lifecycle scripts disabled, downloads the matching Electron binary with the package's bundled checksums, and compiles the React UI. Setup requires internet access. Subsequent launches use local files. Close the window to shut down, or run `npm.cmd run stop` from another terminal in `v2`. After editing the UI, run `npm.cmd run build` and relaunch. The installable release is scheduled for H.
 
-On the first launch, create the owner account with a unique username and a password of at least 12 characters. Open **Users** to create store identities and accounts, assign a role and store access, and activate or deactivate accounts. Login opens the local workspace. Use **Account** to change your own password.
+On the first launch, create the owner account with a unique username and a password of at least 12 characters. Open **Stores** to manage locations and **Users** to assign accounts a role and store access. Use **Account** to change your password.
+
+For a demonstration, start in a dedicated data directory by setting `RETAILOS_DATA_DIR` to an absolute path before `npm.cmd start`. Sign in as owner, then select **Overview → Load demonstration data**. This explicitly adds one synthetic store, three products, one customer and 30 total units of opening stock. A second invocation leaves the data as it is.
 
 To run diagnostics without Electron, use `.\.venv\Scripts\python.exe -m backend` and stop it with Ctrl+C. Its JSON startup line reports the bound loopback port. Standalone launch supports health and readiness. Enrollment and authenticated APIs require the managed desktop connection. Development diagnostics and structured lifecycle/error events go to stderr.
 
@@ -40,7 +42,7 @@ Migration 1 establishes users, roles, permission relationships and audit events.
 | Stage | Owner and planned integrity rules |
 |---|---|
 | B · identity | Users have unique case-insensitive login names. Foreign keys and composite keys enforce unique memberships and grants. A single transaction enrolls the first owner and sets the one-time marker. Changing access requires an owner and preserves at least one active owner. |
-| C · retail | Products, stores, customers and suppliers have stable IDs. Orders reference a store and optional customer; items reference products. Post an order, its items, balance updates, uniquely identified stock movements and audit event together. A balance is unique by store/product. Validate quantities inside the write transaction. |
+| C · retail | Migration 3 extends existing stores and adds product and customer identities, store-product balances, immutable sales lines, linked reversals, inventory movements and versioned retail events. Deactivation preserves history. |
 | C/G · supply | Supplier purchase orders have item lines. Shipments reference the originating order or transfer; transfers have distinct source and destination stores. Receipt/dispatch posts its linked movements once. |
 | D/E · ingestion and analytics | Jobs own source batches. A unique source/event identity controls replay in the same transaction as operational effects. Publish reconciled facts/dimensions to DuckDB. Define calendar, order, customer, stock and shipment grain before exposing the nine KPIs. |
 | F/G · decisions | Predictions record model version, input time and horizon. Recommendations reference predictions. Approvals reference one recommendation and actor. Execution references one approved decision and one committed business transaction through a unique key. Alerts record severity, entity, deduplication identity, acknowledgement and resolution. Record the audit event with each state change. |
@@ -53,9 +55,31 @@ Owners administer users and have access across stores. Store Managers can read a
 
 The desktop boundary assumes a trusted OS account. Other software with equivalent local privileges may access the process or data files. The rate-limit window resets when the sidecar restarts. A forgotten last-owner password has no recovery workflow in Stage B. Packaged-app security and recovery remain release checks.
 
+## Retail operations
+
+**Products**, **Stores** and **Customers** provide owner catalog management. **Inventory** shows balances, low-stock thresholds and movement history. **Orders** lets authorized users post one or more items, choose a customer or anonymous sale and view posted order details. Owners and assigned managers can record whole-order reversals. A reversal restores the original quantities even if a catalog record is now inactive.
+
+| Operation | Owner | Store Manager | Staff | Analyst |
+|---|---|---|---|---|
+| View store identities, balances, movements and sales | All stores | Assigned stores | Assigned stores | Assigned stores, read-only |
+| Read shared product catalog | Yes, including cost | Yes, including cost | Yes, selling price | Yes, selling price |
+| Read customer directory | All, including contact | Active name and ID for sales | Active name and ID for sales | No |
+| Manage products, stores, customers and demo data | Yes | No | No | No |
+| Record stock or edit thresholds | All active stores | Assigned active stores | No | No |
+| Post orders | All active stores | Assigned active stores | Assigned active stores | No |
+| Reverse posted orders | All stores | Assigned stores | No | No |
+
+Orders use integer INR minor units. Products supply the authoritative selling price and cost at posting time. Lines snapshot the SKU, name, price and cost. Order headers snapshot the customer name. A SQLite `BEGIN IMMEDIATE` transaction verifies current access, commits order and item rows, adjusts inventory with guarded updates, appends movements and audit records, and saves the publication event. Balances cannot go negative. Reversals use a separate linked row and compensating movements. The original sale stays intact.
+
+Clients supply a request ID for order posting and manual stock changes. Repeating the same store, request ID and normalized input returns the original record. Reusing the ID with different input returns a conflict. The desktop keeps the retry key for the current form and unchanged input. Order reversals are unique per order.
+
+Stage D can consume `retail_events` by ascending `sequence`, deduplicate on `id` and dispatch by `kind` and `version`. Version 1 references the SQLite store and either a posted/reversed order or a manual inventory movement. Order events also reconcile their sale/reversal movements via `order_id`. Stage D must define dimension snapshots, watermark advancement and idempotent DuckDB publication. The retail workflows do not write to DuckDB.
+
 ## Verification and release gates
 
-From `v2`, run `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`, `npm.cmd run build` and `npm.cmd run test:desktop`. The backend suite covers migration, restart, rollback, warehouse ownership, concurrent enrollment, login limits, expiry, revocation, password changes, store isolation and last-owner protection. The desktop test uses a disposable profile and verifies enrollment, readiness, login, user-management navigation, logout and listener release.
+From `v2`, run `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`, `npm.cmd run build` and `npm.cmd run test:desktop`. The backend suite covers catalog validation, scope, migrations, retry, competing sales, minor-unit totals, reversals, a failure injected at publication, and ledger reconciliation. The disposable Windows smoke test enrolls an owner, installs demo data, receives stock, posts an order, then restarts to confirm the resulting balance and order history. It also checks staff visibility and listener release.
+
+Stage C's two-line API fixture posted ₹65.11 and restored both balances to 10 on reversal, matching the sums of the ledger quantities. A forced event insert failure left no sale or deduction, and only one competing order committed when stock could cover one. The desktop fixture moved from 10 to 14 to 12 units after a receipt and a ₹202.50 sale. Restart preserved the 12 units and the posted sale.
 
 Dependency locks are independent of the legacy application. The Stage A npm audit and exact-release PyPI advisory metadata checks reported no published findings for the versions checked. They cover package metadata only. Business-endpoint authorization, resource budgets, backup/restore, packaging on a clean Windows machine and end-to-end retail workflows remain release gates.
 

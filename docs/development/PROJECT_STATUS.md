@@ -13,9 +13,9 @@ RetailOS V2 targets a functional, installable Windows desktop application by Dec
 | 0E.5 | Accepted | [ML, decision and alert runtime audit](STAGE_0E5_ML_DECISION_ALERT_RUNTIME_AUDIT.md) |
 | 0E.6 | Accepted | [Frontend and dashboard runtime verification](STAGE_0E6_FRONTEND_DASHBOARD_RUNTIME_VERIFICATION.md) |
 | A | Accepted | [Architecture, Windows launch instructions and foundation checks](V2_ARCHITECTURE.md) |
-| B | Implementation and verification complete, pending owner acceptance | [Local enrollment, sessions, user administration and store permissions](V2_ARCHITECTURE.md#local-identity-and-access) |
-| C | Next, awaiting approval | Product/store/customer management, orders, supply and transactional inventory |
-| D | Planned | Ingestion, validation, idempotency and analytical publication |
+| B | Accepted | [Local enrollment, sessions, user administration and store permissions](V2_ARCHITECTURE.md#local-identity-and-access) |
+| C | Implementation and verification complete, pending owner acceptance | [Catalog, stock ledger, orders, reversals and publication markers](V2_ARCHITECTURE.md#retail-operations) |
+| D | Next, awaiting approval | Ingestion, validation, idempotency and analytical publication |
 | E | Planned | All nine original KPI categories and reconciled dashboards |
 | F | Planned | Demand forecasting, evaluated stockout predictions and reorder recommendations |
 | G | Planned | Approvals, verified decision execution, automation, alerts and audit history |
