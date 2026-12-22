@@ -59,6 +59,21 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
       await waitFor(() => document.querySelector('[aria-label^="View order "]'));
       document.querySelector('[aria-label^="View order "]').click();
       await waitFor(() => pageText("Order details") && pageText("₹202.50") && pageText("Demo Assam Tea"));
+      click("Analytics");
+      await waitFor(() => pageText("Executive overview"));
+      click("Load analytics demo");
+      await waitFor(() => pageText("Warehouse updates are pending") && pageText("Synthetic analytics data loaded"));
+      click("Publish analytics");
+      await waitFor(() => pageText("Warehouse published.") && pageText("₹32.30"));
+      await waitFor(() => [...document.querySelectorAll(".bi-track span")].some(bar =>
+        Number.parseFloat(getComputedStyle(bar).width) > 5));
+      chooseProduct("city", "Pune");
+      click("Apply filters");
+      await waitFor(() => pageText("₹19.90") && !pageText("₹32.30"));
+      click("Market baskets");
+      await waitFor(() => pageText("eligible orders") && pageText("BI Demo Soap"));
+      click("Reload analytics");
+      await waitFor(() => pageText("Last successful publication") && pageText("eligible orders"));
       return { persisted: true };
     }
     await waitFor(() => heading("Create the owner account"));
@@ -133,7 +148,7 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
     fill("password", password);
     click("Sign in");
     await waitFor(ready);
-    const staffLimited = ![...document.querySelectorAll("nav button")].some(item => ["Users", "Data Hub"].includes(item.textContent))
+    const staffLimited = ![...document.querySelectorAll("nav button")].some(item => ["Users", "Data Hub", "Analytics"].includes(item.textContent))
       && document.querySelector(".identity").innerText.includes("Staff");
     click("Sign out");
     await waitFor(() => heading("Sign in"));
@@ -142,7 +157,7 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
   if (restart) {
     assert.ok(result.persisted);
   } else {
-    assert.match(result.text, /SQLite · schema 4/);
+    assert.match(result.text, /SQLite · schema 5/);
     assert.match(result.text, /DuckDB · connected/);
     assert.ok(result.cookieHidden);
     assert.ok(result.staffLimited);

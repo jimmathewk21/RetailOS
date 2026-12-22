@@ -34,7 +34,7 @@ async function main() {
     const password = randomBytes(32).toString("hex");
     await verify(dir, password);
     await verify(dir, password, true);
-    console.log("Desktop verified owner-only CSV preview, quarantine, confirmation and warehouse sync, plus retail state and Data Hub history after restart. Both listeners released.");
+    console.log("Desktop verified CSV, retail and restart persistence, then analytics demo publication, rendered chart bars, city filtering, baskets and refresh. Both listeners released.");
   } finally {
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
   }
