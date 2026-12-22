@@ -4,6 +4,7 @@ import { ChangePassword, Form, Login, ManageUsers } from "./accounts";
 import { api, roleName } from "./api";
 import type { Identity, Store } from "./api";
 import { Catalog } from "./catalog";
+import { DataHub } from "./data-hub";
 import { Orders } from "./sales";
 import { Inventory } from "./stock";
 import { DataState, useData } from "./retail-shared";
@@ -52,7 +53,7 @@ function Status() {
   </>;
 }
 
-const modules = ["Data", "Analytics", "AI"];
+const modules = ["Analytics", "AI"];
 
 function Workspace() {
   const [identity, setIdentity] = useState<Identity>();
@@ -119,7 +120,7 @@ function Workspace() {
         <div className="identity"><strong>{user.username}</strong>
           <span>{user.roles.map(role => roleName[role] || role).join(", ")}</span></div>
         <nav aria-label="Workspace">{["Overview", "Products", "Stores", ...(permission("retail.read") ? ["Customers"] : []),
-          "Inventory", "Orders", ...modules, "Account", ...(owner ? ["Users"] : [])].map(item)}</nav>
+          "Inventory", "Orders", ...(owner ? ["Data Hub"] : []), ...modules, "Account", ...(owner ? ["Users"] : [])].map(item)}</nav>
         <button disabled={leaving} onClick={logout}>Sign out</button>
       </aside>
       <section className="content">
@@ -136,6 +137,7 @@ function Workspace() {
           ? <Catalog key={page} kind={page} owner={owner} />
           : page === "Inventory" ? <DataState load={stores}>{items => <Inventory stores={items} writable={permission("inventory.write")} />}</DataState>
           : page === "Orders" ? <DataState load={stores}>{items => <Orders stores={items} canPost={permission("retail.write")} canReverse={permission("orders.reverse")} />}</DataState>
+          : page === "Data Hub" && owner ? <DataHub />
           : <>
           <h1>{page}</h1>
           {page === "Account" ? <ChangePassword signedOut={async () => {

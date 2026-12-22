@@ -51,6 +51,8 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
       fill("password", password);
       click("Sign in");
       await waitFor(ready);
+      click("Data Hub");
+      await waitFor(() => pageText("synthetic-customers.csv") && pageText("Up to date"));
       click("Inventory");
       await waitFor(() => teaBalance(12) && pageText("SMOKE-RECEIPT"));
       click("Orders");
@@ -69,6 +71,21 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
     click("Check connection");
     await waitFor(() => ready() && performance.getEntriesByType("resource")
       .filter(e => new URL(e.name).pathname === "/api/ready").length >= 2);
+    click("Data Hub");
+    await waitFor(() => document.querySelector("[name=file]"));
+    chooseProduct("dataset", "Customers");
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(["customer_ref,name\\nsmoke-1,Synthetic Customer\\nsmoke-2,\\n"],
+      "synthetic-customers.csv", { type: "text/csv" }));
+    const upload = document.querySelector("[name=file]");
+    upload.files = transfer.files;
+    upload.dispatchEvent(new Event("change", { bubbles: true }));
+    click("Preview file");
+    await waitFor(() => pageText("1 valid") && pageText("1 rejected") && pageText("Operational records are unchanged"));
+    click("Confirm import");
+    await waitFor(() => pageText("Import complete. 1 accepted, 1 rejected"));
+    click("Overview");
+    await waitFor(ready);
     click("Load demonstration data");
     await waitFor(() => pageText("Demonstration data added."));
     click("Inventory");
@@ -92,6 +109,10 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
     await waitFor(() => pageText("Order posted.") && pageText("Order details") && pageText("₹202.50"));
     click("Inventory");
     await waitFor(() => teaBalance(12));
+    click("Data Hub");
+    await waitFor(() => pageText("Updates pending"));
+    click("Synchronize warehouse");
+    await waitFor(() => pageText("Up to date") && pageText("Warehouse synchronized."));
     click("Sign out");
     await waitFor(() => heading("Sign in"));
     fill("username", "DESKTOP-OWNER");
@@ -100,9 +121,6 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
     await waitFor(ready);
     click("Users");
     await waitFor(() => document.querySelector("h2")?.textContent === "User accounts");
-    fill("code", "TEST-EAST");
-    fill("name", "Synthetic East");
-    click("Add store identity");
     await waitFor(() => document.querySelector("[name=store]"));
     fill("username", "desktop-staff");
     fill("password", password);
@@ -115,7 +133,7 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
     fill("password", password);
     click("Sign in");
     await waitFor(ready);
-    const staffLimited = ![...document.querySelectorAll("nav button")].some(item => item.textContent === "Users")
+    const staffLimited = ![...document.querySelectorAll("nav button")].some(item => ["Users", "Data Hub"].includes(item.textContent))
       && document.querySelector(".identity").innerText.includes("Staff");
     click("Sign out");
     await waitFor(() => heading("Sign in"));
@@ -124,7 +142,7 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
   if (restart) {
     assert.ok(result.persisted);
   } else {
-    assert.match(result.text, /SQLite · schema 3/);
+    assert.match(result.text, /SQLite · schema 4/);
     assert.match(result.text, /DuckDB · connected/);
     assert.ok(result.cookieHidden);
     assert.ok(result.staffLimited);

@@ -7,10 +7,11 @@ export type Store = { id: string; name: string; code: string; city: string; regi
 export type User = { id: string; username: string; roles: Role[]; store_ids: string[]; enabled: boolean };
 export type Identity = { enrollment_required: boolean; user: (Omit<User, "enabled"> & { permissions: string[] }) | null };
 
-export async function api<T>(path: string, method = "GET", data?: object): Promise<T> {
+export async function api<T>(path: string, method = "GET", data?: object, timeout = 8000): Promise<T> {
+  const body = data instanceof Blob ? { headers: { "Content-Type": "text/csv" }, body: data }
+    : data ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) } : {};
   const response = await fetch("/api" + path, {
-    method, cache: "no-store", signal: AbortSignal.timeout(8000),
-    ...(data && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) }),
+    method, cache: "no-store", signal: AbortSignal.timeout(timeout), ...body,
   });
   const result = await response.json();
   if (!response.ok) {
