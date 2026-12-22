@@ -43,3 +43,20 @@ th { background: #e6eee7; white-space: nowrap; }
 td { overflow-wrap: anywhere; }
 td button { margin: 0; padding: .3rem .55rem; }
 .wrap-id { overflow-wrap: anywhere; }
+.bi-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); gap: .3rem .85rem; }
+.bi-filters label { min-width: 0; }
+.bi-controls .actions { margin-top: .8rem; }
+.bi-notice { padding: .65rem .9rem; background: #fbefcf; color: #624408; border-radius: .4rem; }
+.bi-tabs { display: flex; flex-wrap: wrap; gap: .35rem; margin: 1.2rem 0 .8rem; }
+.bi-tabs button { padding: .55rem .7rem; border: 1px solid #c6d5c9; }
+.bi-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .7rem; }
+.bi-cards div { display: grid; gap: .45rem; padding: .85rem; border: 1px solid #dce4db; background: #f5f8f3; border-radius: .5rem; }
+.bi-cards dt { font-size: .85rem; color: #4a5f55; }
+.bi-cards dd { font-size: 1.22rem; }
+.bi-chart { margin: 1rem 0 1.5rem; }
+.bi-chart figcaption { font-weight: 650; padding-bottom: .7rem; }
+.bi-bar-row { display: grid; grid-template-columns: minmax(6.5rem, 1fr) minmax(5rem, 3fr) minmax(5.5rem, 1fr); gap: .8rem; align-items: center; padding: .22rem 0; }
+.bi-bar-row strong { text-align: right; font-variant-numeric: tabular-nums; }
+.bi-track { height: .85rem; background: linear-gradient(to right, #eef3eb 49.5%, #99ac9e 49.5% 50.5%, #eef3eb 50.5%); border-radius: .22rem; position: relative; }
+.bi-track span { position: absolute; left: 50%; height: 100%; background: #287656; border-radius: 0 .22rem .22rem 0; }
+.bi-track span.negative { left: auto; right: 50%; background: #ad532a; border-radius: .22rem 0 0 .22rem; }

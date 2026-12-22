@@ -57,10 +57,10 @@ def create_product(db, data):
     return pid
 
 
-def create_customer(db, data):
+def create_customer(db, data, *, registered_at=None):
     cid = uuid4().hex
-    db.execute("INSERT INTO customers(id, name, contact, active) VALUES (?, ?, ?, ?)",
-               (cid, data.name, data.contact, data.active))
+    db.execute("INSERT INTO customers(id,name,contact,active,registered_at) VALUES (?,?,?,?,coalesce(?,CURRENT_TIMESTAMP))",
+               (cid, data.name, data.contact, data.active, registered_at))
     return cid
 
 

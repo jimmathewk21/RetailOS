@@ -34,7 +34,7 @@ async function main() {
     const password = randomBytes(32).toString("hex");
     await verify(dir, password);
     await verify(dir, password, true);
-    console.log("Desktop verified owner and staff access, demo data, stock receipt, posted order, ledger balance and order history after restart. Both listeners released.");
+    console.log("Desktop verified retail restart, analytics, and the AI demo, asynchronous training, stockout and advice views, store filters and rendered forecast bars. Both listeners released.");
   } finally {
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
   }

@@ -51,12 +51,44 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
       fill("password", password);
       click("Sign in");
       await waitFor(ready);
+      click("Data Hub");
+      await waitFor(() => pageText("synthetic-customers.csv") && pageText("Up to date"));
       click("Inventory");
       await waitFor(() => teaBalance(12) && pageText("SMOKE-RECEIPT"));
       click("Orders");
       await waitFor(() => document.querySelector('[aria-label^="View order "]'));
       document.querySelector('[aria-label^="View order "]').click();
       await waitFor(() => pageText("Order details") && pageText("₹202.50") && pageText("Demo Assam Tea"));
+      click("Analytics");
+      await waitFor(() => pageText("Executive overview"));
+      click("Load analytics demo");
+      await waitFor(() => pageText("Warehouse updates are pending") && pageText("Synthetic analytics data loaded"));
+      click("Publish analytics");
+      await waitFor(() => pageText("Warehouse published.") && pageText("₹32.30"));
+      await waitFor(() => [...document.querySelectorAll(".bi-track span")].some(bar =>
+        Number.parseFloat(getComputedStyle(bar).width) > 5));
+      chooseProduct("city", "Pune");
+      click("Apply filters");
+      await waitFor(() => pageText("₹19.90") && !pageText("₹32.30"));
+      click("Market baskets");
+      await waitFor(() => pageText("eligible orders") && pageText("BI Demo Soap"));
+      click("Reload analytics");
+      await waitFor(() => pageText("Last successful publication") && pageText("eligible orders"));
+      click("AI");
+      await waitFor(() => pageText("No trained model is available"));
+      click("Load predictive demo");
+      await waitFor(() => pageText("Predictive demo loaded"));
+      click("Publish predictive source");
+      await waitFor(() => pageText("Warehouse publication checked.") && !pageText("Publish pending warehouse changes"));
+      click("Train models");
+      await waitFor(() => pageText("Model version") && pageText("Stockout risk rankings") && pageText("ML Demo Coast"));
+      chooseProduct("prediction-store", "ML Demo Coast");
+      await waitFor(() => pageText("ML Demo Tea at ML Demo Coast") && pageText("Forecast daily demand (units)") &&
+        [...document.querySelectorAll(".bi-track span")].some(bar => Number.parseFloat(getComputedStyle(bar).width) > 5));
+      await waitFor(() => pageText("Synthetic demonstration series") && pageText("Chronological holdout comparison") &&
+        pageText("Suggested units") && pageText("Revenue anomaly observations"));
+      click("Reload predictions");
+      await waitFor(() => pageText("ML Demo Tea at ML Demo Coast") && pageText("Model version"));
       return { persisted: true };
     }
     await waitFor(() => heading("Create the owner account"));
@@ -69,6 +101,21 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
     click("Check connection");
     await waitFor(() => ready() && performance.getEntriesByType("resource")
       .filter(e => new URL(e.name).pathname === "/api/ready").length >= 2);
+    click("Data Hub");
+    await waitFor(() => document.querySelector("[name=file]"));
+    chooseProduct("dataset", "Customers");
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(["customer_ref,name\\nsmoke-1,Synthetic Customer\\nsmoke-2,\\n"],
+      "synthetic-customers.csv", { type: "text/csv" }));
+    const upload = document.querySelector("[name=file]");
+    upload.files = transfer.files;
+    upload.dispatchEvent(new Event("change", { bubbles: true }));
+    click("Preview file");
+    await waitFor(() => pageText("1 valid") && pageText("1 rejected") && pageText("Operational records are unchanged"));
+    click("Confirm import");
+    await waitFor(() => pageText("Import complete. 1 accepted, 1 rejected"));
+    click("Overview");
+    await waitFor(ready);
     click("Load demonstration data");
     await waitFor(() => pageText("Demonstration data added."));
     click("Inventory");
@@ -92,6 +139,10 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
     await waitFor(() => pageText("Order posted.") && pageText("Order details") && pageText("₹202.50"));
     click("Inventory");
     await waitFor(() => teaBalance(12));
+    click("Data Hub");
+    await waitFor(() => pageText("Updates pending"));
+    click("Synchronize warehouse");
+    await waitFor(() => pageText("Up to date") && pageText("Warehouse synchronized."));
     click("Sign out");
     await waitFor(() => heading("Sign in"));
     fill("username", "DESKTOP-OWNER");
@@ -100,9 +151,6 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
     await waitFor(ready);
     click("Users");
     await waitFor(() => document.querySelector("h2")?.textContent === "User accounts");
-    fill("code", "TEST-EAST");
-    fill("name", "Synthetic East");
-    click("Add store identity");
     await waitFor(() => document.querySelector("[name=store]"));
     fill("username", "desktop-staff");
     fill("password", password);
@@ -115,7 +163,7 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
     fill("password", password);
     click("Sign in");
     await waitFor(ready);
-    const staffLimited = ![...document.querySelectorAll("nav button")].some(item => item.textContent === "Users")
+    const staffLimited = ![...document.querySelectorAll("nav button")].some(item => ["Users", "Data Hub", "Analytics", "AI"].includes(item.textContent))
       && document.querySelector(".identity").innerText.includes("Staff");
     click("Sign out");
     await waitFor(() => heading("Sign in"));
@@ -124,7 +172,7 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
   if (restart) {
     assert.ok(result.persisted);
   } else {
-    assert.match(result.text, /SQLite · schema 3/);
+    assert.match(result.text, /SQLite · schema 6/);
     assert.match(result.text, /DuckDB · connected/);
     assert.ok(result.cookieHidden);
     assert.ok(result.staffLimited);

@@ -31,12 +31,14 @@ def active_record(db, table, identifier, label):
         raise HTTPException(409, f"{label} is inactive")
 
 
-def event(db, kind, store, *, order=None, movement=None):
-    db.execute("""INSERT INTO retail_events(id,kind,version,store_id,order_id,movement_id)
-                  VALUES (?, ?, 1, ?, ?, ?)""", (uuid4().hex, kind, store, order, movement))
+def event(db, kind, store, *, order=None, movement=None, recorded_at=None):
+    db.execute("""INSERT INTO retail_events(id,kind,version,store_id,order_id,movement_id,recorded_at)
+                  VALUES (?, ?, 1, ?, ?, ?, coalesce(?, CURRENT_TIMESTAMP))""",
+               (uuid4().hex, kind, store, order, movement, recorded_at))
 
 
-def movement(db, store, product, quantity, kind, reason, reference, actor, *, order=None, request_id=None):
+def movement(db, store, product, quantity, kind, reason, reference, actor, *,
+             order=None, request_id=None, recorded_at=None):
     db.execute("INSERT INTO inventory(store_id, product_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
                (store, product))
     result = db.execute("""UPDATE inventory SET quantity=quantity+?
@@ -45,11 +47,38 @@ def movement(db, store, product, quantity, kind, reason, reference, actor, *, or
     if result is None:
         raise HTTPException(409, "Insufficient stock" if quantity < 0 else "Inventory quantity exceeds the supported limit")
     mid = uuid4().hex
+    cost = db.execute("SELECT cost_minor FROM products WHERE id=?", (product,)).fetchone()[0]
     db.execute("""INSERT INTO inventory_movements
-                  (id,store_id,product_id,quantity,balance_after,kind,reason,reference,actor_id,order_id,request_id)
-                  VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-               (mid, store, product, quantity, result[0], kind, reason, reference, actor, order, request_id))
+                  (id,store_id,product_id,quantity,balance_after,kind,reason,reference,actor_id,order_id,request_id,
+                   recorded_at,unit_cost_minor)
+                  VALUES (?,?,?,?,?,?,?,?,?,?,?,coalesce(?,CURRENT_TIMESTAMP),?)""",
+               (mid, store, product, quantity, result[0], kind, reason, reference, actor, order, request_id,
+                recorded_at, cost))
     return mid, result[0]
+
+
+def record_stock_change(db, store_id, actor, data):
+    actor.require("inventory.write", store_id)
+    prior = db.execute("""SELECT id,balance_after,product_id,quantity,kind,reason,reference
+                          FROM inventory_movements WHERE store_id=? AND request_id=?""",
+                       (store_id, data.request_id)).fetchone()
+    if prior:
+        if prior[2:] != (data.product_id, data.quantity, data.kind, data.reason, data.reference):
+            raise HTTPException(409, "This request ID was already used for a different stock movement")
+        return {"id": prior[0], "balance_after": prior[1]}
+    active_record(db, "stores", store_id, "Store")
+    active_record(db, "products", data.product_id, "Product")
+    if data.quantity == 0 or (data.kind != "adjustment" and data.quantity < 0):
+        raise HTTPException(422, "Opening stock and receipts require a positive quantity. Adjustments cannot be zero.")
+    if data.kind == "opening" and db.execute(
+        "SELECT 1 FROM inventory_movements WHERE store_id=? AND product_id=?", (store_id, data.product_id)
+    ).fetchone():
+        raise HTTPException(409, "Opening stock is only available before the first movement")
+    mid, balance = movement(db, store_id, data.product_id, data.quantity, data.kind, data.reason,
+                            data.reference, actor.id, request_id=data.request_id)
+    audit(db, "inventory." + data.kind, actor.id, mid)
+    event(db, "inventory.changed", store_id, movement=mid)
+    return {"id": mid, "balance_after": balance}
 
 
 def inventory_router(storage):
@@ -83,28 +112,8 @@ def inventory_router(storage):
     @router.post("/movements", status_code=201)
     def change(store_id: StoreId, data: StockChange, request: Request):
         with storage.transaction() as db:
-            actor = principal(db, request)
-            actor.require("inventory.write", store_id)
-            prior = db.execute("""SELECT id,balance_after,product_id,quantity,kind,reason,reference
-                                  FROM inventory_movements WHERE store_id=? AND request_id=?""",
-                               (store_id, data.request_id)).fetchone()
-            if prior:
-                if prior[2:] != (data.product_id, data.quantity, data.kind, data.reason, data.reference):
-                    raise HTTPException(409, "This request ID was already used for a different stock movement")
-                return {"id": prior[0], "balance_after": prior[1]}
-            active_record(db, "stores", store_id, "Store")
-            active_record(db, "products", data.product_id, "Product")
-            if data.quantity == 0 or (data.kind != "adjustment" and data.quantity < 0):
-                raise HTTPException(422, "Opening stock and receipts require a positive quantity. Adjustments cannot be zero.")
-            if data.kind == "opening" and db.execute(
-                "SELECT 1 FROM inventory_movements WHERE store_id=? AND product_id=?", (store_id, data.product_id)
-            ).fetchone():
-                raise HTTPException(409, "Opening stock is only available before the first movement")
-            mid, balance = movement(db, store_id, data.product_id, data.quantity, data.kind, data.reason,
-                                    data.reference, actor.id, request_id=data.request_id)
-            audit(db, "inventory." + data.kind, actor.id, mid)
-            event(db, "inventory.changed", store_id, movement=mid)
-        return {"id": mid, "balance_after": balance}
+            result = record_stock_change(db, store_id, principal(db, request), data)
+        return result
 
     @router.put("/{product_id}/threshold")
     def set_threshold(store_id: StoreId, product_id: StoreId, data: Threshold, request: Request):

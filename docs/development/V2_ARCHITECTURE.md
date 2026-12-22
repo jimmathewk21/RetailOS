@@ -29,11 +29,11 @@ Electron owns one Python sidecar. FastAPI initializes both stores before announc
 
 | Boundary | Decision and trade-off |
 |---|---|
-| Shell and UI | Electron keeps a consistent Windows renderer at the cost of a larger installer. React with plain CSS keeps this first screen small. Use Recharts in E when analytical views exist. |
+| Shell and UI | Electron keeps a consistent Windows renderer at the cost of a larger installer. The analytics workspace uses React, native tables and CSS charts with the existing dependency lock. |
 | Operational writes | SQLite is authoritative. Each write unit uses its own connection with foreign keys, WAL and an explicit transaction. The versioned migrations and `PRAGMA user_version` advance together. A future schema version fails startup. |
-| Analytical writes | One backend process owns the DuckDB writer. Its publication context serializes a transaction, commits on success and rolls back on failure. A competing backend on the same data directory fails startup. In D, publish derived snapshots with a source watermark and keep readers on committed data. No distributed transaction spans the two files. |
+| Analytical writes | One backend process owns DuckDB. Its publication context serializes each snapshot transaction. A competing backend on the same data directory fails startup. The published tables and checkpoint commit together. SQLite commits independently. |
 | Service boundary | `/api/health` reports process liveness. `/api/ready` probes SQLite schema/access and the DuckDB connection. A failed check returns HTTP 503 with an error code and message. The UI shows the observation time and offers a fresh check. |
-| Deferred tools | D adds pandas, PyArrow and Parquet. F adds scikit-learn through explicit training jobs. G owns APScheduler start/stop and job deduplication. H bundles the Python backend and migration resources with Electron Builder. Install each when its module lands. |
+| Deferred tools | G owns scheduler lifecycle and job deduplication. H bundles the Python backend and migration resources with Electron Builder. CSV ingestion and the bounded local predictive models use the existing dependency locks. |
 
 ## Data model and transaction boundaries
 
@@ -44,8 +44,8 @@ Migration 1 establishes users, roles, permission relationships and audit events.
 | B · identity | Users have unique case-insensitive login names. Foreign keys and composite keys enforce unique memberships and grants. A single transaction enrolls the first owner and sets the one-time marker. Changing access requires an owner and preserves at least one active owner. |
 | C · retail | Migration 3 extends existing stores and adds product and customer identities, store-product balances, immutable sales lines, linked reversals, inventory movements and versioned retail events. Deactivation preserves history. |
 | C/G · supply | Supplier purchase orders have item lines. Shipments reference the originating order or transfer; transfers have distinct source and destination stores. Receipt/dispatch posts its linked movements once. |
-| D/E · ingestion and analytics | Jobs own source batches. A unique source/event identity controls replay in the same transaction as operational effects. Publish reconciled facts/dimensions to DuckDB. Define calendar, order, customer, stock and shipment grain before exposing the nine KPIs. |
-| F/G · decisions | Predictions record model version, input time and horizon. Recommendations reference predictions. Approvals reference one recommendation and actor. Execution references one approved decision and one committed business transaction through a unique key. Alerts record severity, entity, deduplication identity, acknowledgement and resolution. Record the audit event with each state change. |
+| D/E · ingestion and analytics | Migration 4 adds imports, quarantined rows, stable source receipts, shipment observations and a transactional source revision. Migration 5 adds inventory cost observations and the analytics demo marker. |
+| F/G · decisions | Migration 6 records model runs, published input identity, per-series artifacts and uniquely identified advisory recommendations. Approval, execution and their audit states belong to G. |
 
 ## Local identity and access
 
@@ -73,13 +73,82 @@ Orders use integer INR minor units. Products supply the authoritative selling pr
 
 Clients supply a request ID for order posting and manual stock changes. Repeating the same store, request ID and normalized input returns the original record. Reusing the ID with different input returns a conflict. The desktop keeps the retry key for the current form and unchanged input. Order reversals are unique per order.
 
-Stage D can consume `retail_events` by ascending `sequence`, deduplicate on `id` and dispatch by `kind` and `version`. Version 1 references the SQLite store and either a posted/reversed order or a manual inventory movement. Order events also reconcile their sale/reversal movements via `order_id`. Stage D must define dimension snapshots, watermark advancement and idempotent DuckDB publication. The retail workflows do not write to DuckDB.
+Version 1 of `retail_events` references the SQLite store and either a posted/reversed order or a manual inventory movement. Order events link to sale/reversal movements via `order_id`. Retail writes stay in SQLite.
+
+## Data Hub
+
+Sign in as owner and open **Data Hub**. Choose a dataset and UTF-8 comma-delimited CSV, then select **Preview file**. Review the row outcomes and select **Confirm import** to apply valid records. **Synchronize warehouse** publishes the latest consistent SQLite snapshot. Both actions, import history, quarantine and global publication status are owner-only in the backend.
+
+Files may include a UTF-8 BOM and have a header, up to 512 KiB and up to 1,000 data records. Header order is flexible. Blank rows are skipped. Additional or duplicate headers and malformed quoting are file errors. Per-record problems stay in the job as quarantined rows. References are case-insensitive and unique per dataset across the workspace. Boolean values are `true` or `false`. Blank optional `active` defaults to true.
+
+| Dataset | Required headers | Optional headers and behavior |
+|---|---|---|
+| Products | `sku,name,category,cost_minor,price_minor` | `active`. Prices and costs are whole INR paise. Existing SKUs are protected. |
+| Stores | `code,name,city,region` | `active`. Existing store codes are protected. |
+| Customers | `customer_ref,name` | `contact,active`. Import references link sales to the durable customer ID. |
+| Inventory | `movement_ref,store_code,sku,kind,quantity,reason` | Whole units; kind is `opening`, `receipt` or `adjustment`. Existing balance and active store/product checks apply. |
+| Sales | `order_ref,store_code,sku,quantity` | `customer_ref` refers to a previously imported customer; blank means anonymous. All lines for an order must be in one file under one reference and agree on store and customer. Each product appears once. Uses current catalog prices/costs and confirmation time. The contract is for posting operational sales. |
+| Shipments | `shipment_ref,store_code,shipped_date,promised_date` | `delivered_date` is blank for an incomplete shipment. Dates use YYYY-MM-DD. Actual shipment observations feed analytics and leave operational balances untouched. |
+
+Preview runs the business services in a rollback-only scope, including stock checks across valid rows in file order. Confirmation revalidates the eligible rows and commits each complete business unit or quarantines it. Stage C stock and sale services still write the ledger, audit and publication events. A repeated file displays its existing job. A repeated normalized reference is skipped, and conflicting data under an existing reference is rejected. Confirmed jobs are immutable. To retry rejected records, submit a corrected file with the rejected records, including every line of any rejected order. Import job and quarantine records stay in SQLite.
+
+### Warehouse publication
+
+One serialized DuckDB writer publishes a full snapshot in bounded insert batches. SQLite snapshot triggers track catalog, balance, shipment and event changes. The DuckDB checkpoint stores SQLite source ID and revision, maximum retail event sequence and publication timestamp in the same transaction as the tables. Automatic refresh checks every 60 seconds and skips an unchanged revision. The Data Hub reports pending changes, last success and any failure since startup. Reconciliation checks order and reversal counts, minor-unit totals, line counts, units and stock balances against the ledger. A failure rolls back the warehouse snapshot while leaving committed SQLite operations available. The last success remains available after restart.
+
+| Table | Grain and semantics |
+|---|---|
+| `dim_product`, `dim_store`, `dim_customer`, `dim_date` | One per durable entity or calendar date. Store includes city and region. The customer dimension carries identity, registration and activity; contact details stay in SQLite. The continuous UTC calendar covers source dates through the publication date and any later promised delivery date. |
+| `dim_product_history`, `dim_customer_history` | One row per observed changed entity and publication revision. Observations start with the first successful publication. Immutable sale lines preserve the actual SKU, name, price and cost at posting. |
+| `fact_sales` | One row per retail event and order item. Posted sales are positive and reversal rows are signed negative on the reversal date. Stable order IDs support actual baskets. |
+| `fact_inventory`, `fact_inventory_movements` | One current balance per store/product and one row per recorded movement. History starts with recorded movements. |
+| `fact_shipments` | One row per explicitly imported shipment. Incomplete shipments retain a null delivery date. |
+
+Parquet, historical sales backfill, procurement, and a true historical dimension audit trail are deferred. Full snapshots favor correctness for the local release. Larger datasets may require incremental publication.
+
+## Analytics
+
+Open **Analytics** as owner, manager or analyst. Managers and analysts see only their assigned stores. Staff have no access. Date ranges are inclusive UTC days, limited to 366 days. Apply store, city, product, category and ranking filters together. The backend authorizes the store selection and applies the scope before aggregating DuckDB facts. One writer lock keeps a report and its publication checkpoint consistent. Reload fetches the latest published snapshot. Owners can publish pending changes from the dashboard.
+
+| KPI | Definition |
+|---|---|
+| Revenue | Daily and monthly signed sales at historical prices and costs. Posted order and reversal counts appear separately. Average order value uses posted revenue and posted orders. Margin requires positive net revenue. Month growth compares adjacent complete calendar months in the range; a zero or negative prior month has no growth rate. |
+| City and store | Current published city assignments, signed sales, net units and posted order counts. Contribution divides by positive filtered net revenue. |
+| Products | Revenue, units and gross profit ranked by product, plus category aggregates. Rankings and pairs accept limits from 1 to 50. |
+| Inventory | Period net cost of goods sold divided by mean daily aggregate closing value across included store/product pairs. Each closing value uses the last evidenced quantity and movement-time cost. Movement costs before migration 5 remain unknown. Missing coverage, nonpositive valuation or negative period cost suppresses turnover. Current active balances and stock exceptions are labeled separately. |
+| Delivery | Cohort by shipped date. Completions and on-time rates use deliveries observed by the report cutoff. Pending shipments are overdue when promised before the cutoff. Product/category filters have no delivery meaning because shipment rows have no product link. |
+| Seasonal demand | Calendar-aligned monthly net units, by category and ranked product. The dashboard labels it historical demand. |
+| Customer acquisition | Stable IDs and the earliest visible purchase among selected authorized locations across the available history. Reversed orders and anonymous customers are excluded. Product selection filters activity without redefining first purchase. Earlier unobserved purchases can change acquisition classification. |
+| Historical customer value | Signed realized revenue and gross profit for identified customers. Average value divides by distinct customers with signed activity. Frequency and repeat-buyer share use qualifying, unreversed purchases in the selected period. |
+| Market baskets | Actual unreversed order IDs, including single-item orders in the denominator. Report shows frequency, support, both directions of confidence and lift. Product/category filters choose baskets containing a matching item and pairs with at least one matching item. |
+
+For a repeat-safe synthetic demonstration, use a dedicated application data directory. Sign in as owner, open **Analytics**, choose **Load analytics demo**, then **Publish analytics**. This creates two stores and cities, two products, three customers, seven sales with repeat and same-day orders, one reversal, four months of inventory evidence and three shipment observations. It selects four completed calendar months relative to installation. The demo records use the retail transaction services and shipment import rules. The reserved codes are checked before any existing record could be changed.
+
+Verification reconciled ₹32.30 net revenue, ₹13.00 cost, ₹19.30 gross profit, 15 net units, seven posted orders and one reversal. The inventory valuation matched an independent daily sum across both stores; clearing the opening costs made turnover unavailable. Two completed shipments averaged four days, with 50% on time. The product pair occurred twice in six eligible orders, with lift 0.8. The Electron workflow verifies demo publication, visible chart bars, city filtering, baskets and reload.
+
+## Predictive intelligence
+
+Open **AI** as owner, manager or analyst. Managers and analysts see only assigned-store artifacts. Owners alone can seed, publish or train. To demonstrate the full workflow, use a disposable data directory, choose **Load predictive demo**, **Publish predictive source**, then **Train models**. The repeat-safe demo simulates 175 days of retail activity for each of two store-product series through the existing order and inventory services. Simulated latent demand varies by calendar and has occasional spikes. A sale is limited by available stock, and future stockout labels come from the realized movement ledger. The synthetic fixture establishes no real-world accuracy.
+
+| Component | Method and limits |
+|---|---|
+| Temporal data | Up to the 16 most active published store-product pairs and 210 calendar days through the last complete UTC day before publication. Use posted units and revenue as observed at posting time. Carry closing stock from recorded movements. A day with unknown opening stock or any recorded zero stock is excluded as a demand target. A zero-sale day with continuous observed availability is a usable zero. Product and store attributes remain descriptive to avoid projecting current catalog attributes into historical features. |
+| Demand | Seasonal naive, a recent moving average and regularized regression on lags, rolling mean and weekday. Evaluate 7, 14 and 30 days on matched rolling origins with disjoint validation and holdout target windows. Select by validation MAE and report holdout MAE, RMSE and WAPE. WAPE is unavailable when the actual sum is zero. Each origin needs at least 14 usable days in the preceding 28 and at least half of its targets observed for scoring. Origins may overlap within a window. Comparison measures forecast errors on observable demand days. Short histories can use a labeled seven-day average fallback. No forecast intervals are estimated. |
+| Stockout | Label whether a known stock balance hit zero on any of the following three complete days. Features use data through the origin day. Training and holdout labels have disjoint time spans. A balanced logistic classifier requires at least eight examples of each class in training and four of each class in holdout. Report prevalence, confusion counts, precision, recall, F1 and balanced accuracy. The model score is uncalibrated. Sparse or single-class series use stock versus three days of forecast demand, with a separate unavailable state where appropriate. |
+| Reorder | Integer ceiling of forecast demand for assumed lead days plus safety days, less published on-hand units, with a floor of zero. Include stock cover, urgency, and cost in integer paise using the published product unit cost. Open inbound supply is outside the current data contract. A recommendation is unique to a model run and pair. Training never issues purchase orders, alters stock or posts sales. |
+| Revenue anomalies | Compare the last 14 complete days with earlier same weekdays from up to eight preceding weeks. Require at least four comparable weekdays. Use a median and robust range, and return the observed value, expected range and deviation. Flags are observations for review. |
+
+One explicit background worker trains from a consistent DuckDB snapshot and releases its database lock before fitting. A SQLite transaction publishes the complete model generation and advice together. Identical publication and settings reuse their prior generation. Failed or interrupted runs preserve the previous valid generation. Startup loads persisted results. The UI shows publication age and flags stale models when newer operational or published data is available.
+
+Recorded synthetic seven-day holdouts used five origins per series. Coast had 174 usable days and 35 target-day errors. Its selected seasonal-naive model recorded MAE 1.6857 units, RMSE 4.8902 and WAPE 29.21%, versus MAE 3.3367 for moving average and 2.2663 for ridge. Hill had 104 usable days and 20 target-day errors. Seasonal naive recorded MAE 0.4750, RMSE 0.7796 and WAPE 10.67%. Its stockout holdout had 36 positives in 51 outcomes, with precision 100%, recall 83.33% and F1 90.91%. Coast had no positive holdout labels and used the stock-coverage rule. Weekday alignment and operational coverage affect these results when the fixture is installed on another date.
 
 ## Verification and release gates
 
 From `v2`, run `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`, `npm.cmd run build` and `npm.cmd run test:desktop`. The backend suite covers catalog validation, scope, migrations, retry, competing sales, minor-unit totals, reversals, a failure injected at publication, and ledger reconciliation. The disposable Windows smoke test enrolls an owner, installs demo data, receives stock, posts an order, then restarts to confirm the resulting balance and order history. It also checks staff visibility and listener release.
 
 Stage C's two-line API fixture posted ₹65.11 and restored both balances to 10 on reversal, matching the sums of the ledger quantities. A forced event insert failure left no sale or deduction, and only one competing order committed when stock could cover one. The desktop fixture moved from 10 to 14 to 12 units after a receipt and a ₹202.50 sale. Restart preserved the 12 units and the posted sale.
+
+Stage D's imported two-line sale totaled ₹4.48. After reversal, DuckDB contained four signed sales rows, zero net units and zero net revenue. Six stock movements reconciled to 15 units on hand. Two shipment records included one incomplete shipment. A reconciliation failure preserved the previous 23-unit warehouse snapshot and its checkpoint, and publication succeeded after restart and correction. The Windows Data Hub smoke test confirmed one valid CSV row, quarantined one invalid row and verified the publication and import history after restart.
 
 Dependency locks are independent of the legacy application. The Stage A npm audit and exact-release PyPI advisory metadata checks reported no published findings for the versions checked. They cover package metadata only. Business-endpoint authorization, resource budgets, backup/restore, packaging on a clean Windows machine and end-to-end retail workflows remain release gates.
 
