@@ -23,7 +23,7 @@ aside { background: #e6eee7; padding: 1.3rem 1rem; border-right: 1px solid #c6d5
 nav { display: grid; gap: .25rem; margin-bottom: 1.2rem; }
 nav button { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .3rem; margin: 0; color: #19352e; background: transparent; text-align: left; }
 nav button[aria-current], nav button:hover { background: #cfe0d3; }
-.content { width: min(100%, 60rem); margin: 0 auto; padding: clamp(1.25rem, 4vw, 3rem); }
+.content { width: min(100%, 80rem); margin: 0 auto; padding: clamp(1rem, 3vw, 2.5rem); }
 .content article + article { margin-top: 1rem; }
 fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 label { display: grid; gap: .35rem; margin: .75rem 0; font-weight: 600; }
@@ -32,3 +32,14 @@ label.check { display: flex; align-items: baseline; gap: .55rem; font-weight: 40
 input[type=checkbox] { width: auto; accent-color: #175641; }
 .assignments { margin: 1rem 0; padding: .7rem 1rem; border: 1px solid #c6d5c9; border-radius: .4rem; }
 [role=alert] { color: #922911; }
+.filters, .actions { display: flex; flex-wrap: wrap; gap: .5rem 1.2rem; align-items: end; margin-bottom: .75rem; }
+.filters input, .filters select { width: 100%; }
+.order-line { border-bottom: 1px solid #dce4db; padding-bottom: .6rem; }
+.order-line button { align-self: center; }
+.table-wrap { overflow-x: auto; margin: 1rem 0; }
+table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }
+th, td { padding: .6rem .7rem; border-bottom: 1px solid #dce4db; vertical-align: top; }
+th { background: #e6eee7; white-space: nowrap; }
+td { overflow-wrap: anywhere; }
+td button { margin: 0; padding: .3rem .55rem; }
+.wrap-id { overflow-wrap: anywhere; }

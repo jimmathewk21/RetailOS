@@ -12,6 +12,7 @@ function fail(err) {
 
 launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
   const contents = window.webContents;
+  const restart = process.argv.includes("--retail-restart");
   const result = await contents.executeJavaScript(`(async () => {
     async function waitFor(test) {
       for (let i = 0; i < 200; i++) {
@@ -29,9 +30,35 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
       const input = document.querySelector("[name=" + name + "]");
       input.value = value;
     }
+    function chooseProduct(name, pattern) {
+      const input = document.querySelector("[name=" + name + "]");
+      const option = [...input.options].find(item => item.textContent.includes(pattern));
+      if (!option) throw Error("Test product unavailable");
+      input.value = option.value;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    function teaBalance(expected) {
+      return [...document.querySelectorAll("tr")].some(row =>
+        row.cells[1]?.textContent === "Demo Assam Tea" && row.cells[2]?.textContent === String(expected));
+    }
+    const pageText = text => document.body.innerText.includes(text);
     const heading = text => document.querySelector("h1")?.textContent === text;
     const ready = () => document.querySelector("h2")?.textContent === "Workspace ready";
-    const password = "Synthetic desktop " + crypto.randomUUID();
+    const password = ${JSON.stringify(process.env.RETAILOS_SMOKE_PASSWORD)};
+    if (${restart}) {
+      await waitFor(() => heading("Sign in"));
+      fill("username", "desktop-owner");
+      fill("password", password);
+      click("Sign in");
+      await waitFor(ready);
+      click("Inventory");
+      await waitFor(() => teaBalance(12) && pageText("SMOKE-RECEIPT"));
+      click("Orders");
+      await waitFor(() => document.querySelector('[aria-label^="View order "]'));
+      document.querySelector('[aria-label^="View order "]').click();
+      await waitFor(() => pageText("Order details") && pageText("₹202.50") && pageText("Demo Assam Tea"));
+      return { persisted: true };
+    }
     await waitFor(() => heading("Create the owner account"));
     fill("username", "desktop-owner");
     fill("password", password);
@@ -42,6 +69,29 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
     click("Check connection");
     await waitFor(() => ready() && performance.getEntriesByType("resource")
       .filter(e => new URL(e.name).pathname === "/api/ready").length >= 2);
+    click("Load demonstration data");
+    await waitFor(() => pageText("Demonstration data added."));
+    click("Inventory");
+    await waitFor(() => teaBalance(10) && document.querySelector('[name=product] option[value]:not([value=""])'));
+    chooseProduct("product", "Demo Assam Tea");
+    fill("quantity", "4");
+    fill("reason", "Synthetic receipt");
+    fill("reference", "SMOKE-RECEIPT");
+    click("Record stock movement");
+    await waitFor(() => teaBalance(14) && pageText("SMOKE-RECEIPT"));
+    click("Orders");
+    await waitFor(() => [...document.querySelectorAll("button")].some(node => node.textContent === "Create order"));
+    click("Create order");
+    await waitFor(() => document.querySelector('[name=line-product-0] option[value]:not([value=""])'));
+    chooseProduct("line-product-0", "Demo Assam Tea");
+    const quantity = document.querySelector('[name=line-quantity-0]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(quantity, "2");
+    quantity.dispatchEvent(new Event("input", { bubbles: true }));
+    await waitFor(() => pageText("Estimated total ₹202.50"));
+    click("Post order");
+    await waitFor(() => pageText("Order posted.") && pageText("Order details") && pageText("₹202.50"));
+    click("Inventory");
+    await waitFor(() => teaBalance(12));
     click("Sign out");
     await waitFor(() => heading("Sign in"));
     fill("username", "DESKTOP-OWNER");
@@ -71,10 +121,14 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
     await waitFor(() => heading("Sign in"));
     return { text, cookieHidden, staffLimited };
   })()`);
-  assert.match(result.text, /SQLite · schema 2/);
-  assert.match(result.text, /DuckDB · connected/);
-  assert.ok(result.cookieHidden);
-  assert.ok(result.staffLimited);
+  if (restart) {
+    assert.ok(result.persisted);
+  } else {
+    assert.match(result.text, /SQLite · schema 3/);
+    assert.match(result.text, /DuckDB · connected/);
+    assert.ok(result.cookieHidden);
+    assert.ok(result.staffLimited);
+  }
   console.log("SMOKE_READY " + origin);
   window.close();
 }).catch(fail);

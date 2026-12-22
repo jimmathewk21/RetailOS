@@ -4,11 +4,11 @@ const { tmpdir } = require("node:os");
 const path = require("node:path");
 const { runElectron } = require("./run.cjs");
 const assert = require("node:assert/strict");
+const { randomBytes } = require("node:crypto");
 
-async function main() {
-  const dir = mkdtempSync(path.join(tmpdir(), "retailos-smoke-"));
-  const child = runElectron([path.join(__dirname, "smoke-window.cjs")], {
-    env: { ...process.env, RETAILOS_DATA_DIR: dir, RETAILOS_PORT: "0" },
+async function verify(dir, password, restart = false) {
+  const child = runElectron([path.join(__dirname, "smoke-window.cjs"), ...(restart ? ["--retail-restart"] : [])], {
+    env: { ...process.env, RETAILOS_DATA_DIR: dir, RETAILOS_PORT: "0", RETAILOS_SMOKE_PASSWORD: password },
     stdio: ["ignore", "pipe", "inherit"], windowsHide: true,
   });
   let output = "";
@@ -23,9 +23,19 @@ async function main() {
     const match = output.match(/SMOKE_READY (http:\/\/127\.0\.0\.1:\d+)/);
     assert.ok(match, "Renderer did not confirm backend readiness");
     await assert.rejects(fetch(match[1] + "/api/health", { signal: AbortSignal.timeout(2000) }));
-    console.log("Desktop enrolled the owner, checked storage, signed in and out, opened user management and released its listener.");
   } finally {
     clearTimeout(timer);
+  }
+}
+
+async function main() {
+  const dir = mkdtempSync(path.join(tmpdir(), "retailos-smoke-"));
+  try {
+    const password = randomBytes(32).toString("hex");
+    await verify(dir, password);
+    await verify(dir, password, true);
+    console.log("Desktop verified owner and staff access, demo data, stock receipt, posted order, ledger balance and order history after restart. Both listeners released.");
+  } finally {
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
   }
 }

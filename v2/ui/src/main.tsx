@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ChangePassword, Login, ManageUsers } from "./accounts";
+import { ChangePassword, Form, Login, ManageUsers } from "./accounts";
 import { api, roleName } from "./api";
-import type { Identity } from "./api";
+import type { Identity, Store } from "./api";
+import { Catalog } from "./catalog";
+import { Orders } from "./sales";
+import { Inventory } from "./stock";
+import { DataState, useData } from "./retail-shared";
 import "./workspace.css";
 
 type Connection =
@@ -48,7 +52,7 @@ function Status() {
   </>;
 }
 
-const modules = ["Retail", "Inventory", "Data", "Analytics", "AI"];
+const modules = ["Data", "Analytics", "AI"];
 
 function Workspace() {
   const [identity, setIdentity] = useState<Identity>();
@@ -56,6 +60,7 @@ function Workspace() {
   const [notice, setNotice] = useState("");
   const [page, setPage] = useState("Overview");
   const [leaving, setLeaving] = useState(false);
+  const [demo, setDemo] = useState("");
   const refresh = useCallback(async () => {
     setError("");
     try {
@@ -72,6 +77,7 @@ function Workspace() {
     return () => window.removeEventListener("retailos-session-ended", refresh);
   }, [refresh]);
   const user = identity?.user;
+  const stores = useData<Store[]>(user && (page === "Orders" || page === "Inventory") ? "/stores" : null);
   useEffect(() => {
     if (!user) return;
     const timer = window.setInterval(refresh, 60_000);
@@ -88,6 +94,7 @@ function Workspace() {
   </main>;
 
   const owner = user.roles.includes("owner");
+  const permission = (name: string) => owner || user.permissions.includes(name);
   function item(name: string) {
     return <button key={name} aria-current={page === name ? "page" : undefined} onClick={() => setPage(name)}>
       {name}{modules.includes(name) && <small>Planned</small>}
@@ -111,12 +118,25 @@ function Workspace() {
       <aside>
         <div className="identity"><strong>{user.username}</strong>
           <span>{user.roles.map(role => roleName[role] || role).join(", ")}</span></div>
-        <nav aria-label="Workspace">{["Overview", ...modules, "Account", ...(owner ? ["Users"] : [])].map(item)}</nav>
+        <nav aria-label="Workspace">{["Overview", "Products", "Stores", ...(permission("retail.read") ? ["Customers"] : []),
+          "Inventory", "Orders", ...modules, "Account", ...(owner ? ["Users"] : [])].map(item)}</nav>
         <button disabled={leaving} onClick={logout}>Sign out</button>
       </aside>
       <section className="content">
         {error && <p role="alert">{error}</p>}
-        {page === "Overview" ? <Status /> : <>
+        {page === "Overview" ? <><Status />
+          {owner && <article><h2>Demonstration data</h2>
+            <p>Add a synthetic store, three products, one customer and opening stock to this workspace.</p>
+            <Form submit="Load demonstration data" message={demo} onSave={async () => {
+              const result = await api<{ created: boolean }>("/demo", "POST");
+              setDemo(result.created ? "Demonstration data added." : "Demonstration data is already present.");
+            }} />
+          </article>}
+        </> : page === "Products" || page === "Stores" || page === "Customers"
+          ? <Catalog key={page} kind={page} owner={owner} />
+          : page === "Inventory" ? <DataState load={stores}>{items => <Inventory stores={items} writable={permission("inventory.write")} />}</DataState>
+          : page === "Orders" ? <DataState load={stores}>{items => <Orders stores={items} canPost={permission("retail.write")} canReverse={permission("orders.reverse")} />}</DataState>
+          : <>
           <h1>{page}</h1>
           {page === "Account" ? <ChangePassword signedOut={async () => {
             setNotice("Password changed. Sign in with your new password.");

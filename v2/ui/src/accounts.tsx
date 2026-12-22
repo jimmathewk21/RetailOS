@@ -4,7 +4,7 @@ import { api, roleName, roles } from "./api";
 import type { Role, Store, User } from "./api";
 
 export function Form({ children, onSave, submit, message }: {
-  children: ReactNode; onSave: (data: FormData) => Promise<void>; submit: string; message?: string;
+  children?: ReactNode; onSave: (data: FormData) => Promise<void>; submit: string; message?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");

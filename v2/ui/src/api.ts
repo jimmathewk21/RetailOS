@@ -3,9 +3,9 @@ export type Role = typeof roles[number];
 export const roleName: Record<Role, string> = {
   owner: "Owner", manager: "Store Manager", staff: "Staff", analyst: "Analyst",
 };
-export type Store = { id: string; name: string; code: string };
+export type Store = { id: string; name: string; code: string; city: string; region: string; active: number | boolean };
 export type User = { id: string; username: string; roles: Role[]; store_ids: string[]; enabled: boolean };
-export type Identity = { enrollment_required: boolean; user: Omit<User, "enabled"> | null };
+export type Identity = { enrollment_required: boolean; user: (Omit<User, "enabled"> & { permissions: string[] }) | null };
 
 export async function api<T>(path: string, method = "GET", data?: object): Promise<T> {
   const response = await fetch("/api" + path, {
