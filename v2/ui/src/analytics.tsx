@@ -67,7 +67,7 @@ function Cards({ items }: { items: [string, ReactNode][] }) {
     <div key={label}><dt>{label}</dt><dd>{result}</dd></div>)}</dl>;
 }
 
-function Bars({ title, points, format }: {
+export function Bars({ title, points, format }: {
   title: string; points: { label: string; value: number }[]; format: (n: number) => string;
 }) {
   const scale = Math.max(1, ...points.map(point => Math.abs(point.value)));

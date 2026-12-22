@@ -74,6 +74,21 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
       await waitFor(() => pageText("eligible orders") && pageText("BI Demo Soap"));
       click("Reload analytics");
       await waitFor(() => pageText("Last successful publication") && pageText("eligible orders"));
+      click("AI");
+      await waitFor(() => pageText("No trained model is available"));
+      click("Load predictive demo");
+      await waitFor(() => pageText("Predictive demo loaded"));
+      click("Publish predictive source");
+      await waitFor(() => pageText("Warehouse publication checked.") && !pageText("Publish pending warehouse changes"));
+      click("Train models");
+      await waitFor(() => pageText("Model version") && pageText("Stockout risk rankings") && pageText("ML Demo Coast"));
+      chooseProduct("prediction-store", "ML Demo Coast");
+      await waitFor(() => pageText("ML Demo Tea at ML Demo Coast") && pageText("Forecast daily demand (units)") &&
+        [...document.querySelectorAll(".bi-track span")].some(bar => Number.parseFloat(getComputedStyle(bar).width) > 5));
+      await waitFor(() => pageText("Synthetic demonstration series") && pageText("Chronological holdout comparison") &&
+        pageText("Suggested units") && pageText("Revenue anomaly observations"));
+      click("Reload predictions");
+      await waitFor(() => pageText("ML Demo Tea at ML Demo Coast") && pageText("Model version"));
       return { persisted: true };
     }
     await waitFor(() => heading("Create the owner account"));
@@ -148,7 +163,7 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
     fill("password", password);
     click("Sign in");
     await waitFor(ready);
-    const staffLimited = ![...document.querySelectorAll("nav button")].some(item => ["Users", "Data Hub", "Analytics"].includes(item.textContent))
+    const staffLimited = ![...document.querySelectorAll("nav button")].some(item => ["Users", "Data Hub", "Analytics", "AI"].includes(item.textContent))
       && document.querySelector(".identity").innerText.includes("Staff");
     click("Sign out");
     await waitFor(() => heading("Sign in"));
@@ -157,7 +172,7 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
   if (restart) {
     assert.ok(result.persisted);
   } else {
-    assert.match(result.text, /SQLite · schema 5/);
+    assert.match(result.text, /SQLite · schema 6/);
     assert.match(result.text, /DuckDB · connected/);
     assert.ok(result.cookieHidden);
     assert.ok(result.staffLimited);
