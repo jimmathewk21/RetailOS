@@ -1,7 +1,8 @@
 [CmdletBinding(DefaultParameterSetName = 'Executable')]
 param(
     [Parameter(Mandatory, ParameterSetName = 'Executable')] [string]$Executable,
-    [Parameter(Mandatory, ParameterSetName = 'Installer')] [string]$Installer
+    [Parameter(Mandatory, ParameterSetName = 'Installer')] [string]$Installer,
+    [switch]$MeasureBusiness
 )
 
 $ErrorActionPreference = 'Stop'
@@ -84,6 +85,42 @@ function Assert-Closed([int]$Port) {
     } finally { $socket.Dispose() }
 }
 
+function Measure-Business($Window) {
+    Press-Button $Window 'Analytics'
+    Press-Button $Window 'Load analytics demo'
+    Wait-Value 'analytics seed result' {
+        Find-Element $Window 'Synthetic analytics data loaded. Publish to view it.' ([Windows.Automation.ControlType]::Text)
+    } | Out-Null
+    $analytics = [Diagnostics.Stopwatch]::StartNew()
+    Press-Button $Window 'Publish analytics'
+    Wait-Value 'analytics report' {
+        Find-Element $Window 'Market baskets' ([Windows.Automation.ControlType]::Button)
+    } | Out-Null
+    $analyticsMs = $analytics.ElapsedMilliseconds
+
+    Press-Button $Window 'AI'
+    Press-Button $Window 'Load predictive demo'
+    Wait-Value 'predictive seed result' {
+        Find-Element $Window 'Predictive demo loaded. Publish the warehouse before training.' ([Windows.Automation.ControlType]::Text)
+    } | Out-Null
+    $publish = [Diagnostics.Stopwatch]::StartNew()
+    Press-Button $Window 'Publish predictive source'
+    Wait-Value 'predictive publication' {
+        Find-Element $Window 'Warehouse publication checked.' ([Windows.Automation.ControlType]::Text)
+    } | Out-Null
+    $publishMs = $publish.ElapsedMilliseconds
+    $train = [Diagnostics.Stopwatch]::StartNew()
+    Press-Button $Window 'Train models'
+    Wait-Value 'trained Coast series' {
+        Find-Element $Window 'View predictions for ML Demo Tea at ML Demo Coast' ([Windows.Automation.ControlType]::Button)
+    } | Out-Null
+    [pscustomobject]@{
+        PublishAndRenderAnalyticsMs = $analyticsMs
+        PublishPredictiveSourceMs = $publishMs
+        TrainAndRenderMs = $train.ElapsedMilliseconds
+    }
+}
+
 function Test-Launch([bool]$Fresh) {
     $startInfo = [Diagnostics.ProcessStartInfo]::new($Executable, '--force-renderer-accessibility')
     $startInfo.WorkingDirectory = $work
@@ -143,6 +180,7 @@ function Test-Launch([bool]$Fresh) {
                 Find-Element $window 'Edit Demo Assam Tea' ([Windows.Automation.ControlType]::Button)
             } | Out-Null
         }
+        $business = if ($Fresh -and $MeasureBusiness) { Measure-Business $window }
         $childIds = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($process.Id)" |
             Select-Object -ExpandProperty ProcessId)
         $memory = (Get-Process -Id (@($process.Id) + $childIds) -ErrorAction SilentlyContinue |
@@ -162,6 +200,7 @@ function Test-Launch([bool]$Fresh) {
             WorkingSetBytes = $memory
             ShutdownMs = $shutdown.ElapsedMilliseconds
             PortReleased = $true
+            Business = $business
         }
     } finally {
         if (-not $process.HasExited) {
