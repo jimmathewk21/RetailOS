@@ -20,11 +20,15 @@ from .analytics import analytics_router
 from .analytics_demo import analytics_demo_router
 from .catalog import catalog_router
 from .demo import demo_router
+from .decision_automation import DecisionAutomation, automation_router
+from .decisions import decision_router
 from .inventory import inventory_router
 from .ingestion import ingestion_router
 from .orders import orders_router
 from .predictive import Trainer, predictive_router
 from .predictive_demo import predictive_demo_router
+from .procurement import procurement_router
+from .recovery import Recovery
 from .storage import Storage
 from .warehouse import Warehouse, warehouse_router
 
@@ -46,6 +50,8 @@ def create_app(settings: Settings):
     storage = Storage(settings.data_dir)
     warehouse = Warehouse(storage)
     trainer = Trainer(storage)
+    automation = DecisionAutomation(storage)
+    recovery = Recovery(storage)
     desktop_key = os.environ.get("RETAILOS_DESKTOP_KEY", "")
 
     @asynccontextmanager
@@ -53,15 +59,18 @@ def create_app(settings: Settings):
         storage.open()
         try:
             warehouse.initialize()
+            recovery.apply(warehouse)
             trainer.initialize()
+            automation.initialize()
             stopped = asyncio.Event()
             auto_publish = asyncio.create_task(warehouse.refresh_loop(stopped))
+            auto_decisions = asyncio.create_task(automation.loop(stopped))
             event("backend.ready")
             try:
                 yield
             finally:
                 stopped.set()
-                await auto_publish
+                await asyncio.gather(auto_publish, auto_decisions)
                 await asyncio.to_thread(trainer.close)
         finally:
             storage.close()
@@ -70,7 +79,7 @@ def create_app(settings: Settings):
     app = FastAPI(title="RetailOS", lifespan=lifespan, docs_url=None, redoc_url=None,
                   openapi_url=None)
     app.state.storage = storage
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1"])
     app.include_router(accounts_router(storage))
     app.include_router(catalog_router(storage))
     app.include_router(inventory_router(storage))
@@ -82,6 +91,10 @@ def create_app(settings: Settings):
     app.include_router(analytics_demo_router(storage))
     app.include_router(predictive_router(storage, trainer))
     app.include_router(predictive_demo_router(storage))
+    app.include_router(decision_router(storage))
+    app.include_router(procurement_router(storage))
+    app.include_router(automation_router(storage, automation))
+    app.include_router(recovery.router())
 
     @app.middleware("http")
     async def response_headers(request: Request, call_next):
@@ -103,6 +116,8 @@ def create_app(settings: Settings):
             "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
         )
         response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
         return response

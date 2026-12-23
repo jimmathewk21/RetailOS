@@ -61,6 +61,7 @@ logs/
 .pytest_cache/
 .mypy_cache/
 .cache/
+/v2/release-builds/
 
 # ===============================
 # OS

@@ -32,13 +32,15 @@ def active_record(db, table, identifier, label):
 
 
 def event(db, kind, store, *, order=None, movement=None, recorded_at=None):
+    eid = uuid4().hex
     db.execute("""INSERT INTO retail_events(id,kind,version,store_id,order_id,movement_id,recorded_at)
                   VALUES (?, ?, 1, ?, ?, ?, coalesce(?, CURRENT_TIMESTAMP))""",
-               (uuid4().hex, kind, store, order, movement, recorded_at))
+               (eid, kind, store, order, movement, recorded_at))
+    return eid
 
 
 def movement(db, store, product, quantity, kind, reason, reference, actor, *,
-             order=None, request_id=None, recorded_at=None):
+             order=None, request_id=None, recorded_at=None, unit_cost_minor=None):
     db.execute("INSERT INTO inventory(store_id, product_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
                (store, product))
     result = db.execute("""UPDATE inventory SET quantity=quantity+?
@@ -47,7 +49,9 @@ def movement(db, store, product, quantity, kind, reason, reference, actor, *,
     if result is None:
         raise HTTPException(409, "Insufficient stock" if quantity < 0 else "Inventory quantity exceeds the supported limit")
     mid = uuid4().hex
-    cost = db.execute("SELECT cost_minor FROM products WHERE id=?", (product,)).fetchone()[0]
+    cost = unit_cost_minor if unit_cost_minor is not None else db.execute(
+        "SELECT cost_minor FROM products WHERE id=?", (product,)
+    ).fetchone()[0]
     db.execute("""INSERT INTO inventory_movements
                   (id,store_id,product_id,quantity,balance_after,kind,reason,reference,actor_id,order_id,request_id,
                    recorded_at,unit_cost_minor)

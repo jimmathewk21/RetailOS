@@ -9,6 +9,7 @@ from .identity_schema import IDENTITY_MIGRATION
 from .data_schema import DATA_MIGRATION
 from .retail_schema import RETAIL_MIGRATION
 from .predictive_schema import PREDICTIVE_MIGRATION
+from .decision_schema import DECISION_MIGRATION
 
 
 # Each entry is an immutable, ordered migration, applied in one transaction.
@@ -53,6 +54,17 @@ MIGRATIONS = (
            ) STRICT""",
     ),
     PREDICTIVE_MIGRATION,
+    DECISION_MIGRATION,
+    (
+        """CREATE TABLE owner_recovery (
+               user_id TEXT PRIMARY KEY NOT NULL REFERENCES users(id),
+               token_hash TEXT NOT NULL UNIQUE CHECK(length(token_hash)=64)
+           ) STRICT""",
+        """CREATE TABLE workspace_restore (
+               singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+               restore_id TEXT NOT NULL
+           ) STRICT""",
+    ),
 )
 
 

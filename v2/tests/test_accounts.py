@@ -26,21 +26,26 @@ class Client:
         self.key = key
         self.cookie = ""
 
-    def call(self, path, method="GET", data=None, *, key=True, origin=None):
+    def raw(self, path, method="GET", body=None, *, key=True, origin=None, headers=None):
+        extra = headers or {}
         headers = {"Origin": origin if origin is not None else f"http://127.0.0.1:{self.port}"}
         if self.cookie:
             headers["Cookie"] = self.cookie
         if key:
             headers["X-RetailOS-Desktop"] = self.key
-        if data is not None:
-            headers["Content-Type"] = "application/json"
         with closing(http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)) as conn:
-            conn.request(method, "/api" + path, json.dumps(data) if data is not None else None, headers)
+            conn.request(method, "/api" + path, body, {**headers, **extra})
             response = conn.getresponse()
             cookie = response.getheader("Set-Cookie")
             if cookie:
                 self.cookie = cookie.split(";", 1)[0]
-            return response.status, json.load(response), cookie
+            return response.status, response.read(), {name.lower(): value for name, value in response.getheaders()}
+
+    def call(self, path, method="GET", data=None, *, key=True, origin=None):
+        status, body, headers = self.raw(path, method, json.dumps(data) if data is not None else None,
+                                         key=key, origin=origin,
+                                         headers={"Content-Type": "application/json"} if data is not None else {})
+        return status, json.loads(body), headers.get("set-cookie")
 
 
 class AccountTests(unittest.TestCase):

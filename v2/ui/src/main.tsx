@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ChangePassword, Form, Login, ManageUsers } from "./accounts";
+import { ChangePassword, Form, Login, ManageUsers, OwnerRecovery } from "./accounts";
 import { api, roleName } from "./api";
 import type { Identity, Store } from "./api";
 import { Catalog } from "./catalog";
 import { DataHub } from "./data-hub";
 import { Analytics } from "./analytics";
 import { Predictive } from "./predictive";
+import { Decisions } from "./decisions";
 import { Orders } from "./sales";
 import { Inventory } from "./stock";
+import { Backups } from "./backups";
 import { DataState, useData } from "./retail-shared";
 import "./workspace.css";
 
@@ -122,7 +124,8 @@ function Workspace() {
           <span>{user.roles.map(role => roleName[role] || role).join(", ")}</span></div>
         <nav aria-label="Workspace">{["Overview", "Products", "Stores", ...(permission("retail.read") ? ["Customers"] : []),
           "Inventory", "Orders", ...(owner ? ["Data Hub"] : []), ...(permission("analytics.read") ? ["Analytics"] : []),
-          ...(permission("ai.read") ? ["AI"] : []), "Account", ...(owner ? ["Users"] : [])].map(item)}</nav>
+          ...(permission("ai.read") ? ["AI"] : []), ...(permission("decisions.read") ? ["Decision Centre"] : []),
+          "Account", ...(owner ? ["Users", "Backups"] : [])].map(item)}</nav>
         <button disabled={leaving} onClick={logout}>Sign out</button>
       </aside>
       <section className="content">
@@ -135,6 +138,7 @@ function Workspace() {
               setDemo(result.created ? "Demonstration data added." : "Demonstration data is already present.");
             }} />
           </article>}
+          {owner && <p>Set up an offline recovery credential in Account and keep a current backup.</p>}
         </> : page === "Products" || page === "Stores" || page === "Customers"
           ? <Catalog key={page} kind={page} owner={owner} />
           : page === "Inventory" ? <DataState load={stores}>{items => <Inventory stores={items} writable={permission("inventory.write")} />}</DataState>
@@ -142,12 +146,15 @@ function Workspace() {
           : page === "Data Hub" && owner ? <DataHub />
           : page === "Analytics" && permission("analytics.read") ? <Analytics owner={owner} />
           : page === "AI" && permission("ai.read") ? <Predictive owner={owner} />
+          : page === "Decision Centre" && permission("decisions.read")
+            ? <Decisions owner={owner} manager={permission("decisions.manage")} />
+          : page === "Backups" && owner ? <Backups />
           : <>
           <h1>{page}</h1>
-          {page === "Account" ? <ChangePassword signedOut={async () => {
+          {page === "Account" ? <>{owner && <OwnerRecovery />}<ChangePassword signedOut={async () => {
             setNotice("Password changed. Sign in with your new password.");
             await refresh();
-          }} /> : page === "Users" && owner ? <ManageUsers currentId={user.id} refresh={refresh} />
+          }} /></> : page === "Users" && owner ? <ManageUsers currentId={user.id} refresh={refresh} />
             : <article><p>This module is planned for a later stage.</p></article>}
         </>}
       </section>

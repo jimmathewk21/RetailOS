@@ -6,8 +6,8 @@ const { runElectron } = require("./run.cjs");
 const assert = require("node:assert/strict");
 const { randomBytes } = require("node:crypto");
 
-async function verify(dir, password, restart = false) {
-  const child = runElectron([path.join(__dirname, "smoke-window.cjs"), ...(restart ? ["--retail-restart"] : [])], {
+async function verify(dir, password, phase) {
+  const child = runElectron([path.join(__dirname, "smoke-window.cjs"), phase], {
     env: { ...process.env, RETAILOS_DATA_DIR: dir, RETAILOS_PORT: "0", RETAILOS_SMOKE_PASSWORD: password },
     stdio: ["ignore", "pipe", "inherit"], windowsHide: true,
   });
@@ -32,9 +32,10 @@ async function main() {
   const dir = mkdtempSync(path.join(tmpdir(), "retailos-smoke-"));
   try {
     const password = randomBytes(32).toString("hex");
-    await verify(dir, password);
-    await verify(dir, password, true);
-    console.log("Desktop verified retail restart, analytics, and the AI demo, asynchronous training, stockout and advice views, store filters and rendered forecast bars. Both listeners released.");
+    await verify(dir, password, "--retail-setup");
+    await verify(dir, password, "--retail-restart");
+    await verify(dir, password, "--restore-restart");
+    console.log("Desktop acceptance verified two-line sales, CSV validation and duplicates, role scope, analytics, AI, decisions, procurement, transfer, backup and restart restoration. All three listeners released.");
   } finally {
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
   }

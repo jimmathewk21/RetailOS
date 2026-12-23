@@ -2,6 +2,7 @@ import http.client
 import json
 import os
 import queue
+import signal
 import socket
 import sqlite3
 import subprocess
@@ -96,6 +97,38 @@ class FoundationTests(unittest.TestCase):
             db.open()
         with closing(sqlite3.connect(db.operational)) as conn:
             self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 99)
+
+    def test_unclean_backend_exit_reopens_committed_workspace(self):
+        key = "synthetic-abrupt-exit-desktop-key-" * 2
+        env = dict(os.environ, RETAILOS_DATA_DIR=str(self.directory), RETAILOS_PORT="0", RETAILOS_DESKTOP_KEY=key)
+        with subprocess.Popen([sys.executable, "-m", "backend", "--managed"], cwd=ROOT,
+                              env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as child:
+            messages = queue.Queue()
+            threading.Thread(target=lambda: messages.put(child.stdout.readline()), daemon=True).start()
+            server_pid = None
+            try:
+                address = json.loads(messages.get(timeout=25))
+                self.assertEqual(address["event"], "listening")
+                port, server_pid = address["port"], address["pid"]
+                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=4)) as conn:
+                    conn.request("POST", "/api/auth/enroll",
+                                 json.dumps({"username": "owner", "password": "Synthetic recovery password!"}),
+                                 {"X-RetailOS-Desktop": key, "Origin": f"http://127.0.0.1:{port}",
+                                  "Content-Type": "application/json"})
+                    self.assertEqual(conn.getresponse().status, 201)
+            finally:
+                if server_pid is None:
+                    child.kill()
+                else:
+                    os.kill(server_pid, signal.SIGTERM if os.name == "nt" else signal.SIGKILL)
+                child.wait(timeout=10)
+        with self.assertRaises(OSError):
+            with socket.create_connection(("127.0.0.1", port), timeout=1):
+                self.fail("Stopped backend still accepts connections")
+        with running(self.directory, RETAILOS_DESKTOP_KEY=key):
+            with Storage(self.directory).read() as db:
+                self.assertEqual(db.execute("SELECT username FROM users").fetchone(), ("owner",))
+                self.assertEqual(db.execute("SELECT count(*) FROM owner_enrollment").fetchone(), (1,))
 
     def test_analytical_publication_and_process_ownership(self):
         db = Storage(self.directory)

@@ -17,12 +17,17 @@ RetailOS V2 targets a functional, installable Windows desktop application by Dec
 | C | Accepted | [Catalog, stock ledger, orders, reversals and publication markers](V2_ARCHITECTURE.md#retail-operations) |
 | D | Accepted | [Data Hub imports, quarantine and reconciled DuckDB publication](V2_ARCHITECTURE.md#data-hub) |
 | E | Accepted | [Nine KPI categories and store-scoped analytics](V2_ARCHITECTURE.md#analytics) |
-| F | Implementation and verification complete, pending owner acceptance | [Forecasts, stockout risk, reorder advice and evaluation](V2_ARCHITECTURE.md#predictive-intelligence) |
-| G | Next, awaiting approval | Approvals, verified decision execution, automation, alerts and audit history |
-| H | Planned | Integration, security, backup/recovery and Windows packaging |
-| I | Planned | End-to-end release tests, fixes and clean-machine acceptance |
+| F | Accepted for the demonstration release | [Synthetic evaluation and model coverage limitations](V2_ARCHITECTURE.md#predictive-intelligence) |
+| G | Accepted | [Decision Centre, procurement, immediate transfers and automation](V2_ARCHITECTURE.md#decision-centre) |
+| H.1 | Verified | [Local security, Stage G upgrade, account recovery and backups](V2_ARCHITECTURE.md#workspace-recovery) |
+| H.2 | Verified on the build laptop | [Standalone Windows x64 packaging and installer](V2_ARCHITECTURE.md#windows-distribution) |
+| H.3 | Verified locally, pending owner acceptance | [Integrated acceptance and Windows 2.0.0 release candidate](WINDOWS_RELEASE.md#verification-and-performance) |
 
-The accelerated plan supersedes standalone 0E.7–0E.9. Carry outstanding security, resource and recovery checks into the relevant implementation stages and H/I. Advanced optimization, WhatsApp, conversational AI, macOS packaging and enterprise infrastructure are deferred.
+The accelerated plan supersedes standalone 0E.7–0E.9. Stage H is the final accelerated stage. Advanced optimization, WhatsApp, conversational AI, macOS packaging and enterprise infrastructure are deferred.
+
+Stage G passed all 24 V2 backend tests, the production frontend build and the Windows Electron workflow on December 23, 2026. Procurement supports whole-order receipts, transfers post immediately, and automation creates proposals and local alerts for review.
+
+Stage H passed all 28 backend tests with the bundled runtime, the production frontend build, the three-launch Electron business workflow, and packaged Windows tests. Installation and uninstallation were verified on the development laptop. Independent clean-machine verification and owner acceptance remain pending.
 
 ## Baseline findings carried into V2
 
