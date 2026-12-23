@@ -18,9 +18,10 @@ RetailOS V2 targets a functional, installable Windows desktop application by Dec
 | D | Accepted | [Data Hub imports, quarantine and reconciled DuckDB publication](V2_ARCHITECTURE.md#data-hub) |
 | E | Accepted | [Nine KPI categories and store-scoped analytics](V2_ARCHITECTURE.md#analytics) |
 | F | Accepted for the demonstration release | [Synthetic evaluation and model coverage limitations](V2_ARCHITECTURE.md#predictive-intelligence) |
-| G | Implementation and verification complete, pending owner acceptance | [Decision Centre, procurement, immediate transfers and automation](V2_ARCHITECTURE.md#decision-centre) |
-| H | Next, awaiting approval | Integration, security, backup/recovery and Windows packaging |
-| I | Planned | End-to-end release tests, fixes and clean-machine acceptance |
+| G | Accepted | [Decision Centre, procurement, immediate transfers and automation](V2_ARCHITECTURE.md#decision-centre) |
+| H.1 | Verified | [Local security, Stage G upgrade, account recovery and backups](V2_ARCHITECTURE.md#workspace-recovery) |
+| H.2 | Next | Standalone Windows x64 packaging and installer |
+| H.3 | Pending H.2 | Integrated release acceptance and release documentation |
 
 The accelerated plan supersedes standalone 0E.7–0E.9. Carry outstanding security, resource and recovery checks into the relevant implementation stages and H/I. Advanced optimization, WhatsApp, conversational AI, macOS packaging and enterprise infrastructure are deferred.
 

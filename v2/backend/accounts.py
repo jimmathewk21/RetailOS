@@ -49,6 +49,15 @@ class PasswordChange(Input):
     new_password: NewPassword
 
 
+class RecoveryIssue(Input):
+    current_password: Password
+
+
+class RecoveryReset(Input):
+    credential: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{43}$")]
+    password: NewPassword
+
+
 class NewStore(Input):
     code: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,32}$")]
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
@@ -71,6 +80,7 @@ def set_access(db, user_id, data):
 def accounts_router(storage):
     router = APIRouter(prefix="/api")
     limit = AttemptLimit()
+    recovery_limit = AttemptLimit(maximum=5)
     dummy_hash = hash_password(secrets.token_urlsafe(32))
 
     @router.get("/auth/state")
@@ -157,6 +167,49 @@ def accounts_router(storage):
         clear_cookie(response)
         return {"status": "signed_out"}
 
+    @router.post("/auth/recovery/issue")
+    def issue_recovery(data: RecoveryIssue, request: Request):
+        with storage.read() as db:
+            actor = principal(db, request)
+            actor.require("users.manage")
+            current = db.execute("SELECT password_hash FROM users WHERE id = ?", (actor.id,)).fetchone()[0]
+        limit.reserve()
+        if not matches(current, data.current_password):
+            raise HTTPException(403, "Current password is incorrect")
+        credential = secrets.token_urlsafe(32)
+        with storage.transaction() as db:
+            principal(db, request).require("users.manage")
+            if not db.execute("SELECT 1 FROM users WHERE id = ? AND password_hash = ?",
+                              (actor.id, current)).fetchone():
+                raise HTTPException(409, "Password already changed")
+            db.execute("""INSERT INTO owner_recovery(user_id, token_hash) VALUES (?, ?)
+                          ON CONFLICT(user_id) DO UPDATE SET token_hash = excluded.token_hash""",
+                       (actor.id, digest(credential)))
+            audit(db, "owner.recovery_issued", actor.id, actor.id)
+        return {"credential": credential}
+
+    @router.post("/auth/recovery/reset")
+    def reset_owner(data: RecoveryReset, response: Response):
+        recovery_limit.reserve()
+        token_hash = digest(data.credential)
+        query = """SELECT u.id FROM owner_recovery c JOIN users u ON u.id = c.user_id
+                   JOIN user_roles r ON r.user_id = u.id
+                   WHERE c.token_hash = ? AND u.enabled = 1 AND r.role_id = 'owner'"""
+        with storage.read() as db:
+            owner = db.execute(query, (token_hash,)).fetchone()
+        if owner is None:
+            raise HTTPException(403, "Recovery credential is invalid or has already been used")
+        encoded = hash_password(data.password)
+        with storage.transaction() as db:
+            if not db.execute(query, (token_hash,)).fetchone():
+                raise HTTPException(403, "Recovery credential is invalid or has already been used")
+            db.execute("DELETE FROM owner_recovery WHERE user_id = ?", owner)
+            db.execute("UPDATE users SET password_hash = ? WHERE id = ?", (encoded, owner[0]))
+            drop_sessions(db, owner[0])
+            audit(db, "owner.recovered", owner[0], owner[0])
+        clear_cookie(response)
+        return {"status": "signed_out"}
+
     @router.get("/users")
     def users(request: Request):
         with storage.read() as db:
@@ -196,6 +249,7 @@ def accounts_router(storage):
                                   WHERE u.enabled = 1 AND r.role_id = 'owner'""").fetchone():
                 raise HTTPException(409, "Keep at least one active owner")
             drop_sessions(db, user_id)
+            db.execute("DELETE FROM owner_recovery WHERE user_id = ?", (user_id,))
             audit(db, "user.access_changed", actor.id, user_id)
         if user_id == actor.id:
             return {"status": "signed_out"}

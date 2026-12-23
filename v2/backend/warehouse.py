@@ -96,9 +96,9 @@ class Warehouse:
     def publish(self):
         try:
             updated = self.refresh_snapshot()
-        except Exception:
+        except Exception as exc:
             self.last_failure = datetime.now(timezone.utc).isoformat()
-            log.exception("warehouse.publication_failed")
+            log.warning("warehouse.publication_failed kind=%s", type(exc).__name__)
             raise
         self.last_failure = None
         return updated

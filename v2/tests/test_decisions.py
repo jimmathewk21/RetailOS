@@ -154,7 +154,28 @@ class DecisionTests(unittest.TestCase):
             self.assertEqual(self.balances(product)[origin], initial_balances[origin] - 2)
             self.assertEqual(self.balances(product)[dest], initial_balances[dest] + 2)
             self.assertEqual(self.call(owner, "/data/warehouse/publish", "POST")["pending"], False)
+            with self.db.read() as db:
+                retained = {table: db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+                            for table in ("orders", "inventory_movements", "users", "purchase_orders",
+                                          "decisions", "decision_history", "execution_receipts", "audit_events")}
+            status, archive, _ = owner.raw("/workspace/backup")
+            self.assertEqual(status, 200)
+            self.call(owner, "/stores", "POST", {"code": "POST-BACKUP", "name": "After backup"}, 201)
+            status, _, _ = owner.raw("/workspace/restore", "POST", archive, headers={
+                "Content-Type": "application/zip", "X-RetailOS-Restore": "RESTORE",
+            })
+            self.assertEqual(status, 202)
+            old_cookie = owner.cookie
         with self.server() as port:
+            revoked = Client(port, self.key)
+            revoked.cookie = old_cookie
+            self.assertEqual(revoked.call("/users")[0], 401)
+            with self.db.read() as db:
+                self.assertIsNone(db.execute("SELECT 1 FROM stores WHERE code='POST-BACKUP'").fetchone())
+                for table, count in retained.items():
+                    delta = int(table == "audit_events")
+                    self.assertEqual(db.execute(f"SELECT count(*) FROM {table}").fetchone()[0], count + delta, table)
+            self.assertEqual(len(list(self.path.glob("pre-restore-*.zip"))), 1)
             owner = self.owner(port, enroll=False)
             details = self.call(owner, f"/decisions/proposals/{transfer}")
             self.assertEqual(details["receipt"]["id"], moved["id"])

@@ -13,6 +13,7 @@ export async function api<T>(path: string, method = "GET", data?: object, timeou
   const response = await fetch("/api" + path, {
     method, cache: "no-store", signal: AbortSignal.timeout(timeout), ...body,
   });
+  if (response.status === 204) return undefined as T;
   const result = await response.json();
   if (!response.ok) {
     if (response.status === 401 && !path.startsWith("/auth/")) {

@@ -77,12 +77,16 @@ async function launch({ show = true, onFailure }) {
   const window = new BrowserWindow({
     title: "RetailOS", width: 1100, height: 760, minWidth: 640, minHeight: 480,
     backgroundColor: "#f4f6f0", show: false, autoHideMenuBar: true,
-    webPreferences: { session: workspaceSession, sandbox: true, contextIsolation: true, nodeIntegration: false },
+    webPreferences: {
+      session: workspaceSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
+      webviewTag: false, devTools: !app.isPackaged,
+    },
   });
   window.webContents.on("will-navigate", (event, url) => {
     if (new URL(url).origin !== origin) event.preventDefault();
   });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  window.webContents.on("will-attach-webview", event => event.preventDefault());
   window.webContents.on("will-redirect", (event, url) => {
     if (new URL(url).origin !== origin) event.preventDefault();
   });

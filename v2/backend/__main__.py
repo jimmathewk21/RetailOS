@@ -17,7 +17,7 @@ class LocalServer(uvicorn.Server):
         await super().startup(sockets)
         if self.started:
             port = sockets[0].getsockname()[1]
-            print(json.dumps({"event": "listening", "port": port}), flush=True)
+            print(json.dumps({"event": "listening", "port": port, "pid": os.getpid()}), flush=True)
 
 
 def main():

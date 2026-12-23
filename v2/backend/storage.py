@@ -55,6 +55,16 @@ MIGRATIONS = (
     ),
     PREDICTIVE_MIGRATION,
     DECISION_MIGRATION,
+    (
+        """CREATE TABLE owner_recovery (
+               user_id TEXT PRIMARY KEY NOT NULL REFERENCES users(id),
+               token_hash TEXT NOT NULL UNIQUE CHECK(length(token_hash)=64)
+           ) STRICT""",
+        """CREATE TABLE workspace_restore (
+               singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+               restore_id TEXT NOT NULL
+           ) STRICT""",
+    ),
 )
 
 

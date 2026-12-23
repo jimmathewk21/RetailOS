@@ -36,10 +36,30 @@ export function Form({ children, onSave, submit, message }: {
 export function Login({ enroll, refresh, notice }: {
   enroll: boolean; refresh: () => Promise<void>; notice: string;
 }) {
+  const [recover, setRecover] = useState(false);
+  const [recovered, setRecovered] = useState(false);
+  if (recover && !enroll) return <section className="login"><article>
+    <h1>Recover an owner account</h1>
+    <p>Use the one-time credential saved by an owner. Keep the replacement password somewhere safe.</p>
+    <Form submit="Reset owner password" onSave={async data => {
+      await api("/auth/recovery/reset", "POST", {
+        credential: String(data.get("credential")).trim(), password: data.get("password"),
+      });
+      setRecovered(true);
+      setRecover(false);
+    }}>
+      <label>Recovery credential<input name="credential" type="password" required maxLength={64}
+        autoComplete="off" /></label>
+      <label>New password<input name="password" type="password" required minLength={12}
+        maxLength={128} autoComplete="new-password" /></label>
+    </Form>
+    <button type="button" onClick={() => setRecover(false)}>Back to sign in</button>
+  </article></section>;
   return <section className="login">
     <article>
       <h1>{enroll ? "Create the owner account" : "Sign in"}</h1>
       {notice && <p role="status">{notice}</p>}
+      {recovered && <p role="status">Password reset. Sign in with the replacement password.</p>}
       {enroll && <p>Choose a username and a password with at least 12 characters.</p>}
       <Form key={String(enroll)} submit={enroll ? "Create owner account" : "Sign in"} onSave={async data => {
         await api(enroll ? "/auth/enroll" : "/auth/login", "POST", {
@@ -52,8 +72,31 @@ export function Login({ enroll, refresh, notice }: {
         <label>Password<input name="password" type="password" required minLength={enroll ? 12 : 1}
           maxLength={128} autoComplete={enroll ? "new-password" : "current-password"} /></label>
       </Form>
+      {!enroll && <button type="button" onClick={() => setRecover(true)}>Recover owner account</button>}
     </article>
   </section>;
+}
+
+export function OwnerRecovery() {
+  const [credential, setCredential] = useState("");
+  return <article>
+    <h2>Offline owner recovery</h2>
+    <p>Save a recovery credential somewhere separate from this device. Generating a new one replaces the previous credential for your account.</p>
+    <Form submit="Generate recovery credential" onSave={async data => {
+      setCredential("");
+      const result = await api<{ credential: string }>("/auth/recovery/issue", "POST", {
+        current_password: data.get("current_password"),
+      });
+      setCredential(result.credential);
+    }}>
+      <label>Current password<input name="current_password" type="password" required maxLength={128}
+        autoComplete="current-password" /></label>
+    </Form>
+    {credential && <div>
+      <label>Save this one-time credential<input readOnly value={credential} onFocus={event => event.currentTarget.select()} /></label>
+      <button onClick={() => setCredential("")}>I saved the credential</button>
+    </div>}
+  </article>;
 }
 
 export function ChangePassword({ signedOut }: { signedOut: () => Promise<void> }) {
