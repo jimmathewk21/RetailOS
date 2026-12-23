@@ -33,7 +33,7 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
     function chooseProduct(name, pattern) {
       const input = document.querySelector("[name=" + name + "]");
       const option = [...input.options].find(item => item.textContent.includes(pattern));
-      if (!option) throw Error("Test product unavailable");
+      if (!option) throw Error("Missing " + name + " option: " + pattern);
       input.value = option.value;
       input.dispatchEvent(new Event("change", { bubbles: true }));
     }
@@ -89,6 +89,66 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
         pageText("Suggested units") && pageText("Revenue anomaly observations"));
       click("Reload predictions");
       await waitFor(() => pageText("ML Demo Tea at ML Demo Coast") && pageText("Model version"));
+      click("Decision Centre");
+      await waitFor(() => [...document.querySelectorAll("button")].some(item => item.textContent === "Automation"));
+      click("Automation");
+      await waitFor(() => document.querySelector("[name=maximum]"));
+      fill("maximum", "2");
+      click("Save policy");
+      await waitFor(() => pageText("Decision policy saved."));
+      click("Suppliers");
+      await waitFor(() => document.querySelector("[name=code]"));
+      fill("code", "SMOKE-SUPPLIER");
+      fill("name", "Synthetic Supplier");
+      click("Create supplier");
+      await waitFor(() => pageText("Supplier saved."));
+      click("Proposals");
+      await waitFor(() => document.querySelector("[name=recommendation]"));
+      chooseProduct("recommendation", "ML Demo Hill");
+      chooseProduct("supplier", "Synthetic Supplier");
+      fill("justification", "Synthetic replenishment review");
+      click("Create proposal");
+      await waitFor(() => pageText("Decision details") && pageText("Current validation passed."));
+      fill("reason", "Checked demand and inventory");
+      click("Approve proposal");
+      await waitFor(() => document.querySelector("[name=execute-confirm]"));
+      document.querySelector("[name=execute-confirm]").click();
+      click("Execute approved decision");
+      await waitFor(() => pageText("Execution receipt") && pageText("Inventory change 0 units"));
+      click("Purchase orders");
+      await waitFor(() => document.querySelector('[aria-label^="View purchase "]'));
+      document.querySelector('[aria-label^="View purchase "]').click();
+      await waitFor(() => document.querySelector("[name=receive-confirm]"));
+      fill("reference", "Synthetic goods delivered");
+      document.querySelector("[name=receive-confirm]").click();
+      click("Receive purchased goods");
+      await waitFor(() => pageText("Goods receipt recorded.") && pageText("Synthetic goods delivered") && pageText("Balance"));
+      click("AI");
+      await waitFor(() => pageText("The active model is stale."));
+      click("Publish predictive source");
+      await waitFor(() => pageText("Warehouse publication checked."));
+      click("Train models");
+      await waitFor(() => pageText("Training queued.") && pageText("Model version") && !pageText("The active model is stale."));
+      click("Decision Centre");
+      await waitFor(() => document.querySelector("[name=recommendation]"));
+      chooseProduct("recommendation", "ML Demo Hill");
+      chooseProduct("proposal-kind", "Immediate internal transfer");
+      await waitFor(() => document.querySelector("[name=source-store]"));
+      chooseProduct("source-store", "ML Demo Coast");
+      fill("justification", "Demonstration stock redistribution");
+      click("Create proposal");
+      await waitFor(() => pageText("Decision details") && pageText("Current validation passed."));
+      fill("reason", "Checked both source and destination");
+      click("Approve proposal");
+      await waitFor(() => document.querySelector("[name=execute-confirm]"));
+      document.querySelector("[name=execute-confirm]").click();
+      click("Execute approved decision");
+      await waitFor(() => pageText("Execution receipt") && pageText("Publication event") &&
+        [...document.querySelectorAll("td")].some(cell => cell.textContent === "-2"));
+      click("Data Hub");
+      await waitFor(() => pageText("Updates pending"));
+      click("Synchronize warehouse");
+      await waitFor(() => pageText("Warehouse synchronized.") && pageText("Up to date"));
       return { persisted: true };
     }
     await waitFor(() => heading("Create the owner account"));
@@ -163,7 +223,8 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
     fill("password", password);
     click("Sign in");
     await waitFor(ready);
-    const staffLimited = ![...document.querySelectorAll("nav button")].some(item => ["Users", "Data Hub", "Analytics", "AI"].includes(item.textContent))
+    const staffLimited = ![...document.querySelectorAll("nav button")].some(item =>
+      ["Users", "Data Hub", "Analytics", "AI", "Decision Centre"].includes(item.textContent))
       && document.querySelector(".identity").innerText.includes("Staff");
     click("Sign out");
     await waitFor(() => heading("Sign in"));
@@ -172,7 +233,7 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
   if (restart) {
     assert.ok(result.persisted);
   } else {
-    assert.match(result.text, /SQLite · schema 6/);
+    assert.match(result.text, /SQLite · schema 7/);
     assert.match(result.text, /DuckDB · connected/);
     assert.ok(result.cookieHidden);
     assert.ok(result.staffLimited);

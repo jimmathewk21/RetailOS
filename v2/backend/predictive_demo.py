@@ -43,8 +43,9 @@ def seed_predictive(db, actor, today):
                                           f"{code}-{day}", actor.id, recorded_at=when)
                     audit(db, "inventory." + kind, actor.id, mid)
                     event(db, "inventory.changed", store, movement=mid, recorded_at=when)
-            # Latent demand comes from a calendar simulation. Sales use actual available units.
-            demand = (2 + (day.weekday() >= 4) * 3 + (week % 6 >= 3)
+            # Keep the weekly demand phase relative to replenishment stable across install dates.
+            seasonal_day = (offset + 1) % 7
+            demand = (2 + (seasonal_day >= 4) * 3 + (week % 6 >= 3)
                       + ((offset * 17 + index) % 7 == 0))
             if index == 0 and offset in (length - 10, length - 3):
                 demand += 20

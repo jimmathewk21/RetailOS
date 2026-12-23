@@ -7,6 +7,7 @@ import { Catalog } from "./catalog";
 import { DataHub } from "./data-hub";
 import { Analytics } from "./analytics";
 import { Predictive } from "./predictive";
+import { Decisions } from "./decisions";
 import { Orders } from "./sales";
 import { Inventory } from "./stock";
 import { DataState, useData } from "./retail-shared";
@@ -122,7 +123,8 @@ function Workspace() {
           <span>{user.roles.map(role => roleName[role] || role).join(", ")}</span></div>
         <nav aria-label="Workspace">{["Overview", "Products", "Stores", ...(permission("retail.read") ? ["Customers"] : []),
           "Inventory", "Orders", ...(owner ? ["Data Hub"] : []), ...(permission("analytics.read") ? ["Analytics"] : []),
-          ...(permission("ai.read") ? ["AI"] : []), "Account", ...(owner ? ["Users"] : [])].map(item)}</nav>
+          ...(permission("ai.read") ? ["AI"] : []), ...(permission("decisions.read") ? ["Decision Centre"] : []),
+          "Account", ...(owner ? ["Users"] : [])].map(item)}</nav>
         <button disabled={leaving} onClick={logout}>Sign out</button>
       </aside>
       <section className="content">
@@ -142,6 +144,8 @@ function Workspace() {
           : page === "Data Hub" && owner ? <DataHub />
           : page === "Analytics" && permission("analytics.read") ? <Analytics owner={owner} />
           : page === "AI" && permission("ai.read") ? <Predictive owner={owner} />
+          : page === "Decision Centre" && permission("decisions.read")
+            ? <Decisions owner={owner} manager={permission("decisions.manage")} />
           : <>
           <h1>{page}</h1>
           {page === "Account" ? <ChangePassword signedOut={async () => {
