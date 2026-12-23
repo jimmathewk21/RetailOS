@@ -11,8 +11,30 @@ import { Decisions } from "./decisions";
 import { Orders } from "./sales";
 import { Inventory } from "./stock";
 import { Backups } from "./backups";
+import { Dashboard } from "./dashboard";
 import { DataState, useData } from "./retail-shared";
 import "./workspace.css";
+
+const icons: Record<string, string> = {
+  Overview: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+  Products: "M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4 M12 11v10",
+  Stores: "M4 10v11h16V10 M2 10l3-7h14l3 7z M9 21v-7h6v7",
+  Customers: "M15 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M5 21v-3a7 5 0 0 1 14 0v3",
+  Inventory: "M3 4h18v5H3z M5 9v11h14V9 M10 13h4",
+  Orders: "M5 3h14v18l-3-2-4 2-4-2-3 2z M8 8h8 M8 12h8",
+  "Data Hub": "M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0z M4 6v11a8 3 0 0 0 16 0V6 M4 12a8 3 0 0 0 16 0",
+  Analytics: "M3 3v18h18 M8 16v-4 M13 16V7 M18 16V4",
+  AI: "M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z",
+  "Decision Centre": "M5 4h14v17H5z M9 12l2 2 4-5",
+  Account: "M15 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M5 21v-3a7 5 0 0 1 14 0v3",
+  Users: "M12 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M3 21v-3a6 5 0 0 1 12 0v3 M17 5a3 3 0 1 1 0 6 M17 14a4 4 0 0 1 4 4v3",
+  Backups: "M3 8h18v12H3z M7 8V4h10v4 M9 13h6",
+  Menu: "M4 5h16v14H4z M9 5v14",
+};
+
+function Icon({ name }: { name: string }) {
+  return <svg className="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d={icons[name]} /></svg>;
+}
 
 type Connection =
   | { state: "checking" }
@@ -38,8 +60,7 @@ function Status() {
 
   useEffect(() => { void check(); }, [check]);
   return <>
-      <h1>Workspace status</h1>
-      <article>
+      <article className="workspace-status">
         <div role="status" aria-live="polite">
           <h2>{connection.state === "ready" ? "Workspace ready" :
             connection.state === "checking" ? "Checking local storage…" : "Workspace unavailable"}</h2>
@@ -63,6 +84,7 @@ function Workspace() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [page, setPage] = useState("Overview");
+  const [collapsed, setCollapsed] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [demo, setDemo] = useState("");
   const refresh = useCallback(async () => {
@@ -89,8 +111,9 @@ function Workspace() {
     return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
   }, [Boolean(user), refresh]);
 
-  if (!user) return <main>
-    <header><span className="brand">RetailOS</span><span>Local workspace</span></header>
+  if (!user) return <main className="signin-shell">
+    <div className="signin-scene"><div className="signin-brand"><span className="brand-mark" aria-hidden="true">R</span>
+      <span className="brand">RetailOS</span></div><p>Retail management workspace</p></div>
     {error ? <section className="login"><article><p role="alert">{error}</p>
       <button onClick={refresh}>Try again</button></article></section>
       : identity ? <Login enroll={identity.enrollment_required} refresh={refresh} notice={notice} />
@@ -99,9 +122,15 @@ function Workspace() {
 
   const owner = user.roles.includes("owner");
   const permission = (name: string) => owner || user.permissions.includes(name);
+  const role = user.roles.map(role => roleName[role] || role).join(", ");
+  function navigate(name: string) {
+    setPage(name);
+    window.scrollTo(0, 0);
+  }
   function item(name: string) {
-    return <button key={name} aria-current={page === name ? "page" : undefined} onClick={() => setPage(name)}>
-      {name}
+    return <button key={name} aria-label={name} title={collapsed ? name : undefined}
+      aria-current={page === name ? "page" : undefined} onClick={() => navigate(name)}>
+      <Icon name={name} /><span>{name}</span>
     </button>;
   }
   async function logout() {
@@ -116,21 +145,27 @@ function Workspace() {
       setLeaving(false);
     }
   }
-  return <main>
-    <header><span className="brand">RetailOS</span><span>Local workspace</span></header>
-    <div className="shell">
+  return <main className="app-shell">
+    <header className="app-header">
+      <div className="header-location"><button className="sidebar-toggle" onClick={() => setCollapsed(value => !value)}
+        aria-label={collapsed ? "Expand navigation" : "Collapse navigation"} aria-controls="workspace-navigation"
+        aria-expanded={!collapsed}><Icon name="Menu" /></button>
+        <span className="brand-mark" aria-hidden="true">R</span><span className="brand">RetailOS</span>
+        <span className="header-page">{page === "Overview" && permission("analytics.read") ? "Executive dashboard" : page}</span>
+      </div>
+      <div className="header-account"><span><strong>{user.username}</strong><small>{role}</small></span>
+        <button className="button-secondary" disabled={leaving} onClick={logout}>Sign out</button></div>
+    </header>
+    <div className={collapsed ? "shell shell-collapsed" : "shell"}>
       <aside>
-        <div className="identity"><strong>{user.username}</strong>
-          <span>{user.roles.map(role => roleName[role] || role).join(", ")}</span></div>
-        <nav aria-label="Workspace">{["Overview", "Products", "Stores", ...(permission("retail.read") ? ["Customers"] : []),
+        <nav id="workspace-navigation" aria-label="Workspace">{["Overview", "Products", "Stores", ...(permission("retail.read") ? ["Customers"] : []),
           "Inventory", "Orders", ...(owner ? ["Data Hub"] : []), ...(permission("analytics.read") ? ["Analytics"] : []),
           ...(permission("ai.read") ? ["AI"] : []), ...(permission("decisions.read") ? ["Decision Centre"] : []),
           "Account", ...(owner ? ["Users", "Backups"] : [])].map(item)}</nav>
-        <button disabled={leaving} onClick={logout}>Sign out</button>
       </aside>
       <section className="content">
         {error && <p role="alert">{error}</p>}
-        {page === "Overview" ? <><Status />
+        {page === "Overview" ? <><Dashboard analytics={permission("analytics.read")} decisions={permission("decisions.read")} navigate={navigate} /><Status />
           {owner && <article><h2>Demonstration data</h2>
             <p>Add a synthetic store, three products, one customer and opening stock to this workspace.</p>
             <Form submit="Load demonstration data" message={demo} onSave={async () => {

@@ -1,5 +1,5 @@
 const { app } = require("electron");
-const { readFileSync } = require("node:fs");
+const { mkdirSync, readFileSync, writeFileSync } = require("node:fs");
 const path = require("node:path");
 const assert = require("node:assert/strict");
 const { launch } = require("./workspace.cjs");
@@ -11,11 +11,48 @@ function fail(err) {
   app.quit();
 }
 
+async function captureView(window, name) {
+  const output = process.env.RETAILOS_SMOKE_SCREENSHOTS;
+  if (!output) return;
+  const contents = window.webContents;
+  window.showInactive();
+  mkdirSync(output, { recursive: true });
+  contents.debugger.attach();
+  try {
+    if (name === "dashboard") {
+      await contents.executeJavaScript('document.querySelector(".sidebar-toggle").focus()');
+      await contents.debugger.sendCommand("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+      await contents.debugger.sendCommand("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+      assert.equal(await contents.executeJavaScript("document.activeElement.textContent"), "Sign out");
+      await contents.executeJavaScript("document.activeElement.blur()");
+    }
+    for (const [width, height] of [[1024, 768], [1366, 768], [1920, 1080]]) {
+      await contents.debugger.sendCommand("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+      const layout = await contents.executeJavaScript("({ width: innerWidth, document: document.documentElement.scrollWidth })");
+      assert.equal(layout.width, width);
+      assert.ok(layout.document <= width, `${name} overflows at ${width}px`);
+      const shot = await contents.debugger.sendCommand("Page.captureScreenshot", { format: "png" });
+      writeFileSync(path.join(output, `${name}-${width}x${height}.png`), Buffer.from(shot.data, "base64"));
+    }
+  } finally {
+    await contents.debugger.sendCommand("Emulation.clearDeviceMetricsOverride");
+    contents.debugger.detach();
+    window.hide();
+  }
+}
+
 launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
   const contents = window.webContents;
+  contents.backgroundThrottling = false;
   window.setSize(1024, 720);
   const restart = process.argv.includes("--retail-restart");
   const restored = process.argv.includes("--restore-restart");
+  if (restart) {
+    for (let i = 0; i < 100 && !(await contents.executeJavaScript('Boolean(document.querySelector("input[name=password]"))')); i++) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    await captureView(window, "sign-in");
+  }
   const result = await contents.executeJavaScript(`(async () => {
     async function waitFor(test) {
       for (let i = 0; i < 200; i++) {
@@ -49,7 +86,7 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
     const teaBalance = expected => balance("Demo Assam Tea", expected);
     const pageText = text => document.body.innerText.includes(text);
     const heading = text => document.querySelector("h1")?.textContent === text;
-    const ready = () => document.querySelector("h2")?.textContent === "Workspace ready";
+    const ready = () => document.querySelector(".workspace-status h2")?.textContent === "Workspace ready";
     const password = ${JSON.stringify(process.env.RETAILOS_SMOKE_PASSWORD)};
     async function signIn(username) {
       await waitFor(() => heading("Sign in"));
@@ -196,6 +233,8 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
     fill("password", password);
     click("Create owner account");
     await waitFor(ready);
+    await waitFor(() => pageText("Awaiting first publication"));
+    if (document.querySelector(".dashboard-metrics")) throw Error("Unpublished dashboard displayed metrics");
     const text = document.body.innerText;
     const cookieHidden = !document.cookie.includes("retailos_session");
     click("Check connection");
@@ -267,7 +306,7 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
     await signIn("desktop-staff");
     const staffLimited = ![...document.querySelectorAll("nav button")].some(item =>
       ["Users", "Data Hub", "Analytics", "AI", "Decision Centre", "Backups"].includes(item.textContent))
-      && document.querySelector(".identity").innerText.includes("Staff");
+      && document.querySelector(".header-account").innerText.includes("Staff");
     for (const role of ["staff", "manager", "analyst"]) {
       if (role !== "staff") await signIn("desktop-" + role);
       const stores = await request("/stores");
@@ -275,6 +314,15 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
           (await fetch("/api/stores/" + other.id + "/inventory")).status !== 403 ||
           (await fetch("/api/workspace/backup")).status !== 403) {
         throw Error("Store or backup scope failed for " + role);
+      }
+      if (role === "staff") {
+        if (!heading("Retail workspace") || document.querySelector(".dashboard-metrics")) throw Error("Staff analytics shown");
+      } else {
+        await waitFor(() => document.querySelector(".dashboard-metrics") && pageText("₹257.50"));
+        const choices = document.querySelector(".dashboard-toolbar label:nth-child(2) select");
+        if (!choices || choices.options.length !== 2 || !choices.options[1].textContent.includes("Demo Market")) {
+          throw Error("Dashboard store choices were not scoped for " + role);
+        }
       }
       click("Sign out");
       await waitFor(() => heading("Sign in"));
@@ -285,6 +333,56 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
     assert.ok(result.restored);
   } else if (restart) {
     assert.ok(result.persisted);
+    await contents.executeJavaScript(`(async () => {
+      const click = name => [...document.querySelectorAll("nav button, .content button")].find(button => button.textContent === name).click();
+      const wait = async selector => {
+        for (let i = 0; i < 150; i++) {
+          const result = document.querySelector(selector);
+          if (result) return result;
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        throw Error("Missing dashboard check: " + selector);
+      };
+      const fetcher = window.fetch;
+      window.fetch = async (...args) => String(args[0]).startsWith("/api/analytics?")
+        ? new Response(JSON.stringify({ error: { message: "Controlled analytics failure" } }), { status: 503 })
+        : fetcher(...args);
+      click("Overview");
+      if (document.querySelector(".dashboard-metrics")) throw Error("Loading dashboard displayed old metrics");
+      const error = await wait(".dashboard [role=alert]");
+      if (error.textContent !== "Controlled analytics failure") throw Error("Dashboard hid the API error");
+      window.fetch = fetcher;
+      click("Try again");
+      await wait(".dashboard-trend");
+      const toggle = document.querySelector(".sidebar-toggle");
+      toggle.focus();
+      if (document.activeElement !== toggle) throw Error("Sidebar toggle cannot receive keyboard focus");
+      toggle.click();
+      await wait(".shell-collapsed");
+      if (getComputedStyle(document.querySelector("aside")).position !== "sticky") throw Error("Sidebar is not sticky");
+      toggle.click();
+      await new Promise(resolve => setTimeout(resolve, 25));
+    })()`);
+    await captureView(window, "dashboard");
+    await contents.executeJavaScript(`(async () => {
+      document.querySelector('nav button[aria-label="AI"]').click();
+      for (let i = 0; i < 120; i++) {
+        if (document.body.innerText.includes("Forecast daily demand")) {
+          window.scrollTo(0, document.querySelector(".content article:last-child").offsetTop);
+          await new Promise(resolve => setTimeout(resolve, 25));
+          if (scrollY < 100 || document.querySelector(".app-header").getBoundingClientRect().top !== 0 ||
+            document.querySelector("aside").getBoundingClientRect().top < 0) throw Error("Shell did not stay available while scrolling");
+          return;
+        }
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      throw Error("Long predictive workspace did not load");
+    })()`);
+    await captureView(window, "long-workspace");
+    await contents.executeJavaScript('document.querySelector(\'nav button[aria-label="Backups"]\').click()');
+    for (let i = 0; i < 100 && !(await contents.executeJavaScript('Boolean(document.querySelector("a[download]"))')); i++) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
     const backup = path.join(process.env.RETAILOS_DATA_DIR, "acceptance.zip");
     const downloaded = new Promise((resolve, reject) => {
       contents.session.once("will-download", (_event, item) => {

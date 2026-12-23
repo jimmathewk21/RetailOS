@@ -13,7 +13,7 @@ async function verify(dir, password, phase) {
   });
   let output = "";
   child.stdout.on("data", chunk => { output += chunk; });
-  const timer = setTimeout(() => child.kill(), 55000);
+  const timer = setTimeout(() => child.kill(), process.env.RETAILOS_SMOKE_SCREENSHOTS ? 120000 : 55000);
   try {
     const code = await new Promise((resolve, reject) => {
       child.once("error", reject);

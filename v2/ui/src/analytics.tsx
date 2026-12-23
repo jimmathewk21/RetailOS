@@ -32,7 +32,7 @@ type Report = {
     support: number | null; a_confidence: number | null; b_confidence: number | null; lift: number | null }[];
 };
 type Demo = { start: string; end: string };
-type Workspace = {
+export type AnalyticsWorkspace = {
   freshness: { published_at: string | null; pending: boolean; event_sequence: number | null };
   coverage?: { start: string; end: string; requested_end: string };
   scope: "all" | "assigned"; demo: Demo | null; report: Report | null;
@@ -219,8 +219,8 @@ export function Analytics({ owner }: { owner: boolean }) {
   const [version, setVersion] = useState(0);
   const [notice, setNotice] = useState("");
   const [panel, setPanel] = useState<Panel>("Overview");
-  const [options, setOptions] = useState<Workspace["options"]>();
-  const load = useData<Workspace>("/analytics?" + new URLSearchParams(Object.entries(filters).filter(([, v]) => v)), version);
+  const [options, setOptions] = useState<AnalyticsWorkspace["options"]>();
+  const load = useData<AnalyticsWorkspace>("/analytics?" + new URLSearchParams(Object.entries(filters).filter(([, v]) => v)), version);
   const choices = load.data?.options ?? options;
   const refresh = () => {
     if (load.data) setOptions(load.data.options);

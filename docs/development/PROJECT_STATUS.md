@@ -22,6 +22,7 @@ RetailOS V2 targets a functional, installable Windows desktop application by Dec
 | H.1 | Verified | [Local security, Stage G upgrade, account recovery and backups](V2_ARCHITECTURE.md#workspace-recovery) |
 | H.2 | Verified on the build laptop | [Standalone Windows x64 packaging and installer](V2_ARCHITECTURE.md#windows-distribution) |
 | H.3 | Verified locally, pending owner acceptance | [Integrated acceptance and Windows 2.0.0 release candidate](WINDOWS_RELEASE.md#verification-and-performance) |
+| U1 | Verified locally, pending owner acceptance | [Application shell and executive dashboard](STAGE_U1.md) |
 
 The accelerated plan supersedes standalone 0E.7–0E.9. Stage H is the final accelerated stage. Advanced optimization, WhatsApp, conversational AI, macOS packaging and enterprise infrastructure are deferred.
 

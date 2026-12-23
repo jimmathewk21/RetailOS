@@ -131,6 +131,8 @@ Parquet, historical sales backfill, and a full historical dimension audit trail 
 
 ## Analytics
 
+The U1 Executive Dashboard reads the existing authorized analytics snapshot. Its sales period and store filter apply to sales, while inventory summarizes the latest publication for that store scope. Decision activity loads independently through the scoped decision and notification endpoints. [Dashboard implementation and verification](STAGE_U1.md)
+
 Open **Analytics** as owner, manager or analyst. Managers and analysts see only their assigned stores. Staff have no access. Date ranges are inclusive UTC days, limited to 366 days. Apply store, city, product, category and ranking filters together. The backend authorizes the store selection and applies the scope before aggregating DuckDB facts. One writer lock keeps a report and its publication checkpoint consistent. Reload fetches the latest published snapshot. Owners can publish pending changes from the dashboard.
 
 | KPI | Definition |
