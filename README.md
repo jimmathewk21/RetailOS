@@ -1,6 +1,16 @@
-# RetailOS - Intelligent Retail Analytics Platform
+# RetailOS
 
-A production-ready retail analytics platform with ML-powered inventory optimization, real-time streaming, and adaptive schema management.
+**RetailOS V2** is a local-first Windows desktop application for retail sales, inventory, analytics, forecasting, and approved procurement and transfers. It includes a per-user installer with the Electron, React, and FastAPI runtimes. Business data is stored in SQLite, with DuckDB for reporting. Owners can manage accounts, recover access offline, and back up or restore a workspace.
+
+[Windows installation and user guide](docs/development/WINDOWS_RELEASE.md) · [V2 architecture](docs/development/V2_ARCHITECTURE.md) · [Project status](docs/development/PROJECT_STATUS.md)
+
+## Original RetailOS hackathon application
+
+The original project remains in this repository under its existing source and documentation paths. The `retailos-v2-baseline` tag preserves the baseline and its attribution. The original setup starts below. V2 lives under `v2/` and uses its own data and dependency locks.
+
+### Intelligent Retail Analytics Platform
+
+The hackathon prototype explores retail analytics, ML-assisted inventory optimization, streaming, and adaptive schema management.
 
 ---
 

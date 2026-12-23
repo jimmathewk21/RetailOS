@@ -33,9 +33,20 @@ H.2 installed and uninstalled `RetailOS-Setup-2.0.0-x64.exe` on the build laptop
 
 The verified installer is `v2/release-builds/20261223-091518-c5ee7622/artifacts/RetailOS-Setup-2.0.0-x64.exe`, 151,916,489 bytes, SHA-256 `0a95bc9fbe80fc98d79fcf8a5e21fff2a842d11f9eef59e8e9476f39dad53c99`. The test script is `powershell -NoProfile -File .\verify-windows.ps1 -Installer <installer-path>` from `v2`. It refuses to install over an existing RetailOS registration or shortcut.
 
-The post-build npm audit reported zero findings with development dependencies omitted. The full lock retained eight build-only reports, including transitive reports from minimatch and plist. The packaged ASAR contains only the launcher and its package manifest and ships none of these packages. The Windows build uses pinned tar, semver and minimatch updates where applicable.
+The post-build npm audit reported zero findings with development dependencies omitted. The full lock retained seven high and one low build-only reports involving minimatch, plist and their dependents. The packaged ASAR contains only the launcher and its package manifest. The Windows build uses pinned tar, semver and minimatch updates where applicable. Electron is itself bundled despite being a build dependency. The checked stable release is Electron 45.8.2 with Chromium 156.0.8078.159 and Node.js 24.24.0. Package advisory results cover reported package versions and provide no assurance against defects in the browser or native runtimes. [Electron release details](https://releases.electronjs.org/release/v45.8.2)
 
 ## Runtime and ownership
+
+```mermaid
+flowchart LR
+    User[RetailOS user] --> UI[Sandboxed Electron renderer]
+    UI -->|Loopback API| API[FastAPI backend]
+    API -->|Authorized transactions| SQLite[(SQLite operations)]
+    SQLite -->|Reconciled publication| DuckDB[(DuckDB analytics)]
+    DuckDB -->|Reports and model input| API
+    SQLite -->|Owner backup| ZIP[Versioned backup ZIP]
+    ZIP -->|Validated restore on startup| SQLite
+```
 
 Electron owns one Python sidecar. FastAPI initializes both stores before announcing the bound port, serves the bundled Vite/React/TypeScript UI and exposes the API at the same origin. The sandboxed renderer has no Node access, preload bridge, database handles or credentials. Navigation is confined to the workspace origin and permission requests and new windows are denied. Electron closes its private stdin pipe to stop the sidecar. Loss of the parent also closes the pipe. FastAPI lifespan closes the warehouse on shutdown.
 
@@ -116,7 +127,7 @@ One serialized DuckDB writer publishes a full snapshot in bounded insert batches
 | `fact_inventory`, `fact_inventory_movements` | One current balance per store/product and one row per recorded movement. History starts with recorded movements. |
 | `fact_shipments` | One row per explicitly imported shipment. Incomplete shipments retain a null delivery date. |
 
-Parquet, historical sales backfill, procurement, and a true historical dimension audit trail are deferred. Full snapshots favor correctness for the local release. Larger datasets may require incremental publication.
+Parquet, historical sales backfill, and a full historical dimension audit trail are deferred. Procurement is handled in the Decision Centre. Warehouse publication rebuilds and reconciles a full snapshot.
 
 ## Analytics
 
@@ -201,6 +212,6 @@ Stage D's imported two-line sale totaled ₹4.48. After reversal, DuckDB contain
 
 On December 23, 2026, all 24 V2 backend tests, the production frontend build and the Windows Electron smoke test passed. The two-unit ₹130 purchase left stock unchanged until receipt, which added two units once. A Coast-to-Hill transfer debited two units and credited two units. DuckDB balances matched SQLite after publication. An injected failure rolled back the transfer and its publication events, and concurrent execution requests returned the same receipt. Restart preserved the receipts and resumed the enabled schedule. Scheduled evaluation left purchase orders, execution receipts, inventory movements and publication events unchanged. Electron exercised proposal, approval, purchase execution, goods receipt, transfer and warehouse publication. Both loopback listeners closed.
 
-Dependency locks are independent of the legacy application. The Stage A npm audit and exact-release PyPI advisory metadata checks reported no published findings for the versions checked. They cover package metadata only. Business-endpoint authorization, resource budgets, backup/restore, packaging on a clean Windows machine and end-to-end retail workflows remain release gates.
+Stage H passed all 28 backend tests against the bundled Python runtime and the three-launch Windows Electron workflow. Electron posted a two-line sale for ₹257.50, imported one valid CSV row while rejecting an invalid row and skipping a duplicate, and verified store scope for manager, staff, and analyst accounts. It executed procurement and an internal transfer, downloaded a ZIP, staged a restore, and reopened the restored workspace. Inventory and receipts survived. A store created after the backup was absent after restore. The packaged executable separately verified enrollment, restart, analytics publication, and model training with development tools removed from PATH. Packaged backend and renderer files matched the production sources and built output. [Release verification and measurements](WINDOWS_RELEASE.md#verification-and-performance)
 
 Stage A verification passed on Windows with Python 3.12.10 and Node 24.16.0. Running setup again rebuilt the installed frontend from the npm lock and confirmed the pinned Python environment. All five backend tests passed. A competing backend failed to start while the DuckDB writer was open, a failed publication rolled back, and the committed value persisted after reopening. The renderer smoke test passed. A separate run through the desktop entry point served the bundled UI and reported schema 1 ready. The stop command and desktop process both exited successfully, and the loopback listener closed.
