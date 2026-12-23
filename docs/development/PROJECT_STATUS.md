@@ -17,12 +17,14 @@ RetailOS V2 targets a functional, installable Windows desktop application by Dec
 | C | Accepted | [Catalog, stock ledger, orders, reversals and publication markers](V2_ARCHITECTURE.md#retail-operations) |
 | D | Accepted | [Data Hub imports, quarantine and reconciled DuckDB publication](V2_ARCHITECTURE.md#data-hub) |
 | E | Accepted | [Nine KPI categories and store-scoped analytics](V2_ARCHITECTURE.md#analytics) |
-| F | Implementation and verification complete, pending owner acceptance | [Forecasts, stockout risk, reorder advice and evaluation](V2_ARCHITECTURE.md#predictive-intelligence) |
-| G | Next, awaiting approval | Approvals, verified decision execution, automation, alerts and audit history |
-| H | Planned | Integration, security, backup/recovery and Windows packaging |
+| F | Accepted for the demonstration release | [Synthetic evaluation and model coverage limitations](V2_ARCHITECTURE.md#predictive-intelligence) |
+| G | Implementation and verification complete, pending owner acceptance | [Decision Centre, procurement, immediate transfers and automation](V2_ARCHITECTURE.md#decision-centre) |
+| H | Next, awaiting approval | Integration, security, backup/recovery and Windows packaging |
 | I | Planned | End-to-end release tests, fixes and clean-machine acceptance |
 
 The accelerated plan supersedes standalone 0E.7–0E.9. Carry outstanding security, resource and recovery checks into the relevant implementation stages and H/I. Advanced optimization, WhatsApp, conversational AI, macOS packaging and enterprise infrastructure are deferred.
+
+Stage G passed all 24 V2 backend tests, the production frontend build and the Windows Electron workflow on December 23, 2026. Procurement supports whole-order receipts, transfers post immediately, and automation creates proposals and local alerts for review. Packaging and clean-machine qualification are future release gates.
 
 ## Baseline findings carried into V2
 
