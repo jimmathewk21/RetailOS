@@ -20,10 +20,10 @@ RetailOS V2 targets a functional, installable Windows desktop application by Dec
 | F | Accepted for the demonstration release | [Synthetic evaluation and model coverage limitations](V2_ARCHITECTURE.md#predictive-intelligence) |
 | G | Accepted | [Decision Centre, procurement, immediate transfers and automation](V2_ARCHITECTURE.md#decision-centre) |
 | H.1 | Verified | [Local security, Stage G upgrade, account recovery and backups](V2_ARCHITECTURE.md#workspace-recovery) |
-| H.2 | Next | Standalone Windows x64 packaging and installer |
-| H.3 | Pending H.2 | Integrated release acceptance and release documentation |
+| H.2 | Verified on the build laptop | [Standalone Windows x64 packaging and installer](V2_ARCHITECTURE.md#windows-distribution) |
+| H.3 | Next | Integrated release acceptance and release documentation |
 
-The accelerated plan supersedes standalone 0E.7–0E.9. Carry outstanding security, resource and recovery checks into the relevant implementation stages and H/I. Advanced optimization, WhatsApp, conversational AI, macOS packaging and enterprise infrastructure are deferred.
+The accelerated plan supersedes standalone 0E.7–0E.9. Stage H is the final accelerated stage. Advanced optimization, WhatsApp, conversational AI, macOS packaging and enterprise infrastructure are deferred.
 
 Stage G passed all 24 V2 backend tests, the production frontend build and the Windows Electron workflow on December 23, 2026. Procurement supports whole-order receipts, transfers post immediately, and automation creates proposals and local alerts for review. Packaging and clean-machine qualification are future release gates.
 

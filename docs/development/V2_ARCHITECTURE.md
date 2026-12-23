@@ -23,6 +23,18 @@ To run diagnostics without Electron, use `.\.venv\Scripts\python.exe -m backend`
 | `RETAILOS_DATA_DIR` | Absolute directory. Defaults to `%LOCALAPPDATA%\RetailOS\v2` on Windows. Contains `operations.sqlite3`, its WAL files and `analytics.duckdb`. Use a separate directory for experiments. |
 | `RETAILOS_PORT` | Integer 0–65535. Zero lets the OS assign a free port. The service binds IPv4 loopback only. |
 
+## Windows distribution
+
+From the prepared `v2` build environment, run `npm.cmd run build:windows`. Electron Builder packages the application entry points in ASAR, includes the compiled React renderer and a hash-verified CPython 3.14.11 x64 embeddable runtime, then builds an unsigned per-user NSIS installer. The build stages only backend Python modules and locked runtime wheels. V2's Python dependency lock and the original application's locks remain unchanged. The installer build dependencies are pinned in V2's npm lock.
+
+The app runs from its installed resources with a direct, loopback-only bundled backend and a per-launch desktop key. It uses `%LOCALAPPDATA%\RetailOS\v2` for business data, with `desktop-profile` for Electron state. The developer and packaged launches use the same default business database path. Close the running app before using another launcher or upgrading. The installer keeps this data directory and does not require system Python or Node.js. The app disables production DevTools and unused Electron fuses and validates the ASAR archive at load. Startup and shutdown events are in `desktop-profile\desktop.log`, and backend events are in `backend.log` under the workspace.
+
+H.2 installed and uninstalled `RetailOS-Setup-2.0.0-x64.exe` on the build laptop in a disposable path with spaces and a non-ASCII character. The installed app launched from a different working directory with system executables only on PATH, enrolled an owner, reopened the saved workspace, rejected a duplicate app process and closed its backend listener on both exits. The Start Menu shortcut and binaries were removed on uninstall and business data was retained. The installer is unsigned. Independent clean-machine installation was unavailable.
+
+The verified installer is `v2/release-builds/20261223-091518-c5ee7622/artifacts/RetailOS-Setup-2.0.0-x64.exe`, 151,916,489 bytes, SHA-256 `0a95bc9fbe80fc98d79fcf8a5e21fff2a842d11f9eef59e8e9476f39dad53c99`. The test script is `powershell -NoProfile -File .\verify-windows.ps1 -Installer <installer-path>` from `v2`. It refuses to install over an existing RetailOS registration or shortcut.
+
+The post-build npm audit reported zero findings with development dependencies omitted. The full lock retained eight build-only reports, including transitive reports from minimatch and plist. The packaged ASAR contains only the launcher and its package manifest and ships none of these packages. The Windows build uses pinned tar, semver and minimatch updates where applicable.
+
 ## Runtime and ownership
 
 Electron owns one Python sidecar. FastAPI initializes both stores before announcing the bound port, serves the bundled Vite/React/TypeScript UI and exposes the API at the same origin. The sandboxed renderer has no Node access, preload bridge, database handles or credentials. Navigation is confined to the workspace origin and permission requests and new windows are denied. Electron closes its private stdin pipe to stop the sidecar. Loss of the parent also closes the pipe. FastAPI lifespan closes the warehouse on shutdown.

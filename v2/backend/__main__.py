@@ -1,6 +1,7 @@
 import argparse
 import json
 import logging
+from logging.handlers import RotatingFileHandler
 import os
 import socket
 import sys
@@ -26,6 +27,11 @@ def main():
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     settings = Settings.from_env()
+    if os.environ.get("RETAILOS_DIAGNOSTICS") == "1":
+        settings.data_dir.mkdir(parents=True, exist_ok=True)
+        handler = RotatingFileHandler(settings.data_dir / "backend.log", maxBytes=1024 * 1024,
+                                      backupCount=1, encoding="utf-8")
+        logging.getLogger("retailos").addHandler(handler)
     app = create_app(settings)
     config = uvicorn.Config(app, host="127.0.0.1", port=settings.port,
                             lifespan="on", access_log=False, timeout_graceful_shutdown=5)

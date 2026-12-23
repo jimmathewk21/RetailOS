@@ -1,5 +1,24 @@
 const { app, dialog } = require("electron");
+const { mkdirSync } = require("node:fs");
+const path = require("node:path");
 const { launch } = require("./workspace.cjs");
+
+if (app.isPackaged) {
+  const data = process.env.RETAILOS_DATA_DIR ||
+    path.join(process.env.LOCALAPPDATA || app.getPath("appData"), "RetailOS", "v2");
+  if (!path.isAbsolute(data)) {
+    fatal(new Error("The RetailOS data directory must be an absolute path."));
+  } else {
+    try {
+      const profile = path.join(path.resolve(data), "desktop-profile");
+      mkdirSync(profile, { recursive: true });
+      app.setPath("userData", profile);
+      process.env.RETAILOS_DATA_DIR = path.dirname(profile);
+    } catch {
+      fatal(new Error("RetailOS could not open the workspace directory. Check its permissions and available space."));
+    }
+  }
+}
 
 function fatal(error) {
   dialog.showErrorBox("RetailOS could not continue", error.message);
@@ -8,7 +27,7 @@ function fatal(error) {
 }
 
 const command = process.argv.includes("--stop-workspace") ? "stop" : "open";
-if (!app.requestSingleInstanceLock({ command }) || command === "stop") {
+if (process.exitCode || !app.requestSingleInstanceLock({ command }) || command === "stop") {
   app.quit();
 } else {
   app.on("second-instance", (_event, _argv, _cwd, data) => {
