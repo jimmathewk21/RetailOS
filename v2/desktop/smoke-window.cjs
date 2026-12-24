@@ -41,6 +41,107 @@ async function captureView(window, name) {
   }
 }
 
+async function waitForRenderer(contents, expression) {
+  for (let i = 0; i < 150; i++) {
+    if (await contents.executeJavaScript(`Boolean(${expression})`)) return;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  throw Error("Expected renderer state: " + expression);
+}
+
+async function downloadTo(contents, output, click) {
+  let timeout;
+  function save(_event, item) {
+    item.setSavePath(output);
+    item.once("done", (_event, state) => {
+      if (state === "completed") complete();
+      else failDownload(new Error("Workspace download " + state));
+    });
+  }
+  let complete, failDownload;
+  const downloaded = new Promise((resolve, reject) => {
+    complete = resolve;
+    failDownload = reject;
+    timeout = setTimeout(() => reject(new Error("Workspace download timed out")), 8000);
+    contents.session.once("will-download", save);
+  });
+  try {
+    await Promise.all([contents.executeJavaScript(click, true), downloaded]);
+  } finally {
+    clearTimeout(timeout);
+    contents.session.removeListener("will-download", save);
+  }
+}
+
+async function verifyWorkspaceViews(window) {
+  const contents = window.webContents;
+  const navigate = page => contents.executeJavaScript(`document.querySelector('aside button[aria-label="${page}"]').click()`);
+  if (process.env.RETAILOS_SMOKE_SCREENSHOTS) {
+    await navigate("Inventory");
+    await waitForRenderer(contents, 'document.querySelector(".workspace-banner select")');
+    const selectStore = name => contents.executeJavaScript(`(() => {
+      const store = document.querySelector(".workspace-banner select");
+      store.value = [...store.options].find(option => option.textContent.includes(${JSON.stringify(name)})).value;
+      store.dispatchEvent(new Event("change", { bubbles: true }));
+      window.scrollTo(0, 0);
+    })()`);
+    await selectStore("Demo Market");
+    await waitForRenderer(contents, 'document.querySelector("[aria-label^=\'View stock details for Demo Assam Tea\']")');
+    await captureView(window, "inventory");
+    await contents.executeJavaScript('document.querySelector("[aria-label^=\'View stock details for Demo Assam Tea\']").click()');
+    await waitForRenderer(contents, 'document.querySelector("dialog table") && document.querySelector("dialog").textContent.includes("Ledger total matches")');
+    await captureView(window, "inventory-detail");
+    await contents.executeJavaScript('document.querySelector("dialog button").click()');
+    await selectStore("OTHER-SMOKE");
+    await waitForRenderer(contents, 'document.body.innerText.includes("No stock balances recorded")');
+    await captureView(window, "inventory-empty");
+    await navigate("Analytics");
+    await waitForRenderer(contents, 'document.querySelector(".report-chart")');
+    await captureView(window, "analytics");
+    await contents.executeJavaScript(`[...document.querySelectorAll(".report-navigation button")]
+      .find(button => button.textContent === "Revenue").click();
+      document.querySelector(".bi-panel").scrollIntoView();`);
+    await waitForRenderer(contents, 'document.querySelector(".report-export")');
+    await contents.executeJavaScript('window.scrollTo(0, document.querySelector(".bi-panel").offsetTop - 82)');
+    await captureView(window, "analytics-revenue");
+    await contents.executeJavaScript(`document.querySelector(".report-filters summary").click();
+      const reportStore = document.querySelector(".report-filters [name=store]");
+      reportStore.value = [...reportStore.options].find(option => option.textContent.includes("OTHER-SMOKE")).value;
+      [...document.querySelectorAll(".report-filters button")].find(button => button.textContent === "Apply filters").click();
+      window.scrollTo(0, 0);`);
+    await waitForRenderer(contents, 'document.querySelector(".bi-panel")?.textContent.includes("No sales or reversals match these filters")');
+    await contents.executeJavaScript('document.querySelector(".report-filters summary").click()');
+    await captureView(window, "analytics-empty");
+  }
+
+  await contents.executeJavaScript(`document.querySelector(".header-account button").click()`);
+  await waitForRenderer(contents, 'document.querySelector("h1").textContent === "Sign in"');
+  await contents.executeJavaScript(`(async () => {
+    document.querySelector("[name=username]").value = "desktop-analyst";
+    document.querySelector("[name=password]").value = ${JSON.stringify(process.env.RETAILOS_SMOKE_PASSWORD)};
+    [...document.querySelectorAll("button")].find(button => button.textContent === "Sign in").click();
+  })()`);
+  await waitForRenderer(contents, 'document.querySelector(\'aside button[aria-label="Analytics"]\')');
+  await navigate("Analytics");
+  await waitForRenderer(contents, 'document.querySelector(".report-chart")');
+  await contents.executeJavaScript(`[...document.querySelectorAll(".report-navigation button")]
+    .find(button => button.textContent === "Cities & stores").click()`);
+  const exportButton = 'document.querySelector(\'[aria-label="Export Store table CSV"]\')';
+  await waitForRenderer(contents, exportButton);
+  const csv = path.join(process.env.RETAILOS_DATA_DIR, "scoped-stores.csv");
+  await downloadTo(contents, csv, exportButton + ".click()");
+  const exported = readFileSync(csv, "utf8");
+  assert.match(exported, /"Reported UTC dates","\d{4}-\d{2}-\d{2}","\d{4}-\d{2}-\d{2}"/);
+  assert.match(exported, /"Demo Market".*257\.50/);
+  assert.doesNotMatch(exported, /BI Demo|ML Demo|OTHER-SMOKE/);
+  await contents.executeJavaScript('document.querySelector(".header-account button").click()');
+  await waitForRenderer(contents, 'document.querySelector("h1").textContent === "Sign in"');
+  await contents.executeJavaScript(`document.querySelector("[name=username]").value = "desktop-owner";
+    document.querySelector("[name=password]").value = ${JSON.stringify(process.env.RETAILOS_SMOKE_PASSWORD)};
+    [...document.querySelectorAll("button")].find(button => button.textContent === "Sign in").click();`);
+  await waitForRenderer(contents, 'document.querySelector(\'aside button[aria-label="Backups"]\')');
+}
+
 launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
   const contents = window.webContents;
   contents.backgroundThrottling = false;
@@ -81,7 +182,7 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
     }
     function balance(product, expected) {
       return [...document.querySelectorAll("tr")].some(row =>
-        row.cells[1]?.textContent === product && row.cells[2]?.textContent === String(expected));
+        row.cells[1]?.querySelector("strong")?.textContent === product && row.cells[2]?.textContent === String(expected));
     }
     const teaBalance = expected => balance("Demo Assam Tea", expected);
     const pageText = text => document.body.innerText.includes(text);
@@ -112,8 +213,8 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
       click("Data Hub");
       await waitFor(() => pageText("Up to date") && pageText("synthetic-customers.csv"));
       click("Inventory");
-      await waitFor(() => document.querySelector(".content > label select"));
-      chooseOption(document.querySelector(".content > label select"), "Demo Market");
+      await waitFor(() => document.querySelector(".workspace-banner select"));
+      chooseOption(document.querySelector(".workspace-banner select"), "Demo Market");
       await waitFor(() => teaBalance(12) && balance("Demo Bar Soap", 7));
       click("Decision Centre");
       await waitFor(() => [...document.querySelectorAll("button")].some(item => item.textContent === "Purchase orders"));
@@ -136,19 +237,52 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
         pageText("Demo Assam Tea") && pageText("Demo Bar Soap"));
       click("Analytics");
       await waitFor(() => pageText("Executive overview"));
+      const section = name => [...document.querySelectorAll(".report-navigation button")].find(item => item.textContent === name);
+      section("Inventory").click();
+      await waitFor(() => pageText("Turnover unavailable"));
+      section("Overview").click();
       click("Load analytics demo");
-      await waitFor(() => pageText("Warehouse updates are pending") && pageText("Synthetic analytics data loaded"));
+      await waitFor(() => pageText("Stale publication") && pageText("Synthetic analytics data loaded"));
       click("Publish analytics");
       await waitFor(() => pageText("Warehouse published.") && pageText("₹32.30"));
-      await waitFor(() => [...document.querySelectorAll(".bi-track span")].some(bar =>
+      await waitFor(() => [...document.querySelectorAll(".chart-lane > span")].some(bar =>
         Number.parseFloat(getComputedStyle(bar).width) > 5));
+      document.querySelector(".report-filters summary").click();
       chooseProduct("city", "Pune");
       click("Apply filters");
       await waitFor(() => pageText("₹19.90") && !pageText("₹32.30"));
-      click("Market baskets");
+      for (const [name, marker] of [
+        ["Revenue", "Monthly net revenue"], ["Cities & stores", "City and store performance"],
+        ["Products", "Ranked by net units"], ["Inventory", "Historical turnover"],
+        ["Delivery", "Shipment status at period end"], ["Seasonal demand", "Ranked product demand by month"],
+        ["Acquisition", "New and returning buyers by month"], ["Customer value", "Historical realized customer value"],
+        ["Market baskets", "Market basket insights"],
+      ]) {
+        section(name).click();
+        await waitFor(() => pageText(marker));
+      }
       await waitFor(() => pageText("eligible orders") && pageText("BI Demo Soap"));
+      chooseProduct("store", "BI Demo West");
+      chooseProduct("product", "BI Demo Tea");
+      click("Apply filters");
+      await waitFor(() => pageText("Reported dates") && pageText("BI Demo West") && pageText("BI Demo Tea"));
+      section("Revenue").click();
+      await waitFor(() => document.querySelector(".bi-panel select"));
+      chooseOption(document.querySelector(".bi-panel select"), "Daily");
+      await waitFor(() => pageText("Daily net revenue") && pageText("₹0.00"));
+      const bar = document.querySelector(".report-chart-row");
+      bar.focus();
+      bar.click();
+      await waitFor(() => bar.getAttribute("aria-pressed") === "true" && document.querySelector(".chart-readout strong"));
+      const originalFetch = window.fetch;
+      window.fetch = async (...args) => String(args[0]).startsWith("/api/analytics?")
+        ? new Response(JSON.stringify({ error: { message: "Controlled report failure" } }), { status: 503 })
+        : originalFetch(...args);
       click("Reload analytics");
-      await waitFor(() => pageText("Last successful publication") && pageText("eligible orders"));
+      await waitFor(() => pageText("Controlled report failure") && !document.querySelector(".bi-panel"));
+      window.fetch = originalFetch;
+      click("Try again");
+      await waitFor(() => pageText("Last successful publication") && pageText("Reported dates"));
       click("AI");
       await waitFor(() => pageText("No trained model is available"));
       click("Load predictive demo");
@@ -240,6 +374,9 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
     click("Check connection");
     await waitFor(() => ready() && performance.getEntriesByType("resource")
       .filter(e => new URL(e.name).pathname === "/api/ready").length >= 2);
+    click("Analytics");
+    await waitFor(() => pageText("Pending first publication") && pageText("Publish the warehouse to view analytics."));
+    if (document.querySelector(".report-export")) throw Error("CSV exposed without a publication");
     click("Data Hub");
     await waitFor(() => document.querySelector("[name=file]"));
     chooseProduct("dataset", "Customers");
@@ -260,12 +397,63 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
     await waitFor(() => pageText("Demonstration data added."));
     click("Inventory");
     await waitFor(() => teaBalance(10) && document.querySelector('[name=product] option[value]:not([value=""])'));
+    document.querySelector(".stock-actions summary").click();
     chooseProduct("product", "Demo Assam Tea");
     fill("quantity", "4");
     fill("reason", "Synthetic receipt");
     fill("reference", "SMOKE-RECEIPT");
     click("Record stock movement");
     await waitFor(() => teaBalance(14) && pageText("SMOKE-RECEIPT"));
+    chooseProduct("product", "Demo Assam Tea");
+    chooseProduct("kind", "Adjustment");
+    fill("quantity", "-15");
+    fill("reason", "Synthetic stock count");
+    fill("reference", "SMOKE-COUNT");
+    click("Record stock movement");
+    await waitFor(() => pageText("Insufficient stock") && teaBalance(14));
+    fill("quantity", "-1");
+    click("Record stock movement");
+    await waitFor(() => teaBalance(13) && pageText("SMOKE-COUNT") && !pageText("Insufficient stock"));
+    chooseProduct("product", "Demo Assam Tea");
+    chooseProduct("kind", "Receipt");
+    fill("quantity", "1");
+    fill("reason", "Synthetic count reconciliation");
+    fill("reference", "SMOKE-COUNT-RECEIPT");
+    click("Record stock movement");
+    await waitFor(() => teaBalance(14) && pageText("SMOKE-COUNT-RECEIPT"));
+    fill("q", "Assam");
+    click("Apply stock filters");
+    await waitFor(() => teaBalance(14) && !balance("Demo Bar Soap", 8));
+    const teaRow = [...document.querySelectorAll("tr")].find(row => row.cells[1]?.querySelector("strong")?.textContent === "Demo Assam Tea");
+    fill("q", teaRow.cells[0].textContent);
+    chooseProduct("category", teaRow.cells[1].querySelector("small").textContent);
+    chooseProduct("stockStatus", "In stock");
+    const searchedSku = teaRow.cells[0].textContent;
+    click("Apply stock filters");
+    await waitFor(() => {
+      const searched = performance.getEntriesByType("resource").some(entry => {
+        const url = new URL(entry.name);
+        return url.pathname.endsWith("/inventory/workspace") && url.searchParams.get("q") === searchedSku &&
+          url.searchParams.get("status") === "in";
+      });
+      const details = document.querySelector('[aria-label^="View stock details for Demo Assam Tea"]');
+      if (!searched || !details || !pageText("Showing 1–1 of 1 balances")) return false;
+      details.click();
+      return true;
+    });
+    await waitFor(() => document.querySelector("dialog[open]") && pageText("Ledger total matches") &&
+      document.querySelector("dialog table")?.textContent.includes("SMOKE-COUNT"));
+    click("Close details");
+    await waitFor(() => !document.querySelector("dialog[open]"));
+    chooseProduct("stockStatus", "Out of stock");
+    click("Apply stock filters");
+    await waitFor(() => pageText("No stock balances match these filters."));
+    click("Clear stock filters");
+    await waitFor(() => teaBalance(14) && balance("Demo Bar Soap", 8));
+    chooseProduct("thresholdProduct", "Demo Assam Tea");
+    fill("threshold", "14");
+    click("Save threshold");
+    await waitFor(() => pageText("Low-stock threshold saved.") && document.querySelector(".table-wrap .stock-low"));
     click("Orders");
     await waitFor(() => [...document.querySelectorAll("button")].some(node => node.textContent === "Create order"));
     click("Create order");
@@ -312,6 +500,7 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
       const stores = await request("/stores");
       if (stores.length !== 1 || stores[0].id !== assigned.id ||
           (await fetch("/api/stores/" + other.id + "/inventory")).status !== 403 ||
+          (await fetch("/api/stores/" + other.id + "/inventory/workspace")).status !== 403 ||
           (await fetch("/api/workspace/backup")).status !== 403) {
         throw Error("Store or backup scope failed for " + role);
       }
@@ -323,6 +512,13 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
         if (!choices || choices.options.length !== 2 || !choices.options[1].textContent.includes("Demo Market")) {
           throw Error("Dashboard store choices were not scoped for " + role);
         }
+        if ((await fetch("/api/analytics?store=" + other.id)).status !== 403) throw Error("Unauthorized analytics store");
+      }
+      click("Inventory");
+      await waitFor(() => teaBalance(12));
+      if (Boolean(document.querySelector(".stock-actions")) !== (role === "manager") ||
+          document.querySelector(".workspace-banner select").options.length !== 2) {
+        throw Error("Inventory controls or store choices were not scoped for " + role);
       }
       click("Sign out");
       await waitFor(() => heading("Sign in"));
@@ -379,22 +575,13 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
       throw Error("Long predictive workspace did not load");
     })()`);
     await captureView(window, "long-workspace");
+    await verifyWorkspaceViews(window);
     await contents.executeJavaScript('document.querySelector(\'nav button[aria-label="Backups"]\').click()');
     for (let i = 0; i < 100 && !(await contents.executeJavaScript('Boolean(document.querySelector("a[download]"))')); i++) {
       await new Promise(resolve => setTimeout(resolve, 50));
     }
     const backup = path.join(process.env.RETAILOS_DATA_DIR, "acceptance.zip");
-    const downloaded = new Promise((resolve, reject) => {
-      contents.session.once("will-download", (_event, item) => {
-        item.setSavePath(backup);
-        item.once("done", (_event, state) => {
-          if (state === "completed") resolve();
-          else reject(new Error("Workspace backup download " + state));
-        });
-      });
-    });
-    await contents.executeJavaScript('document.querySelector("a[download]").click(); true;', true);
-    await downloaded;
+    await downloadTo(contents, backup, 'document.querySelector("a[download]").click()');
     const archive = readFileSync(backup).toString("base64");
     await contents.executeJavaScript(`(async () => {
       const sale = await fetch("/api/stores", {

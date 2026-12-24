@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import Field
 
 from .accounts import Input, StoreId
@@ -87,6 +87,57 @@ def record_stock_change(db, store_id, actor, data):
 
 def inventory_router(storage):
     router = APIRouter(prefix="/api/stores/{store_id}/inventory")
+
+    @router.get("/workspace")
+    def workspace(
+        store_id: StoreId, request: Request, q: Search = "", category: Search = "",
+        status: Literal["all", "in", "low", "out"] = "all",
+        sort: Literal["sku", "name", "quantity_asc", "quantity_desc"] = "sku",
+        offset: Annotated[int, Query(ge=0, le=2**63 - 1)] = 0,
+        limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    ):
+        order = {
+            "sku": "sku COLLATE NOCASE", "name": "name COLLATE NOCASE",
+            "quantity_asc": "quantity", "quantity_desc": "quantity DESC",
+        }[sort]
+        with storage.read() as db:
+            actor = principal(db, request)
+            actor.require(read_permission(actor, "inventory.read"), store_id)
+            source = """SELECT i.product_id,p.sku,p.name,p.category,p.active,i.quantity,i.threshold,
+                              CASE WHEN i.quantity=0 THEN 'out' WHEN i.quantity<=i.threshold THEN 'low'
+                                   ELSE 'in' END AS stock_status
+                       FROM inventory i JOIN products p ON p.id=i.product_id WHERE i.store_id=?"""
+            summary = rows(db.execute(f"""SELECT count(*) AS balances,coalesce(sum(quantity),0) AS units,
+                                        count(*) FILTER(WHERE stock_status='low') AS low,
+                                        count(*) FILTER(WHERE stock_status='out') AS out_of_stock,
+                                        CURRENT_TIMESTAMP AS checked_at FROM ({source})""", (store_id,)))[0]
+            categories = [row[0] for row in db.execute(
+                f"SELECT DISTINCT category FROM ({source}) ORDER BY category COLLATE NOCASE,category", (store_id,)
+            )]
+            filtered = f"""FROM ({source}) WHERE (?='' OR category=?) AND (?='all' OR stock_status=?)
+                           AND (instr(lower(sku),lower(?))>0 OR instr(lower(name),lower(?))>0)"""
+            args = (store_id, category, category, status, status, q, q)
+            total = db.execute(f"SELECT count(*) {filtered}", args).fetchone()[0]
+            balances = rows(db.execute(
+                f"SELECT * {filtered} ORDER BY {order},product_id LIMIT ? OFFSET ?", (*args, limit, offset)
+            ))
+            return {"summary": summary, "categories": categories, "total": total, "balances": balances}
+
+    @router.get("/workspace/{product_id}")
+    def detail(store_id: StoreId, product_id: StoreId, request: Request):
+        with storage.read() as db:
+            actor = principal(db, request)
+            actor.require(read_permission(actor, "inventory.read"), store_id)
+            result = rows(db.execute("""SELECT i.product_id,p.sku,p.name,p.category,p.active,i.quantity,i.threshold,
+                                               count(m.id) AS movement_count,coalesce(sum(m.quantity),0) AS ledger_quantity,
+                                               max(m.recorded_at) AS last_movement_at
+                                        FROM inventory i JOIN products p ON p.id=i.product_id
+                                        LEFT JOIN inventory_movements m USING(store_id,product_id)
+                                        WHERE i.store_id=? AND i.product_id=? GROUP BY i.store_id,i.product_id""",
+                                     (store_id, product_id)))
+            if not result:
+                raise HTTPException(404, "No stock balance found for this product at this store")
+            return result[0]
 
     @router.get("")
     def inventory(store_id: StoreId, request: Request, q: Search = "", low: bool = False, offset: Offset = 0):

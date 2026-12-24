@@ -96,6 +96,8 @@ Orders use integer INR minor units. Products supply the authoritative selling pr
 
 Clients supply a request ID for order posting and manual stock changes. Repeating the same store, request ID and normalized input returns the original record. Reusing the ID with different input returns a conflict. The desktop keeps the retry key for the current form and unchanged input. Order reversals are unique per order.
 
+In **Inventory**, choose an authorized store, then search by SKU or product name and apply category, status and sort filters. The overview totals describe all recorded balances at that store. The table pages through the filtered results. **View details** opens product movement history and compares on-hand quantity with the sum of recorded ledger movements. **Receive or adjust stock** opens the existing movement and threshold forms for owners and assigned managers in active stores. [Inventory workspace details](STAGE_U2A.md#inventory)
+
 Version 1 of `retail_events` references the SQLite store and either a posted/reversed order or a manual inventory movement. Order events link to sale/reversal movements via `order_id`. Retail writes stay in SQLite.
 
 ## Data Hub
@@ -133,7 +135,7 @@ Parquet, historical sales backfill, and a full historical dimension audit trail 
 
 The U1 Executive Dashboard reads the existing authorized analytics snapshot. Its sales period and store filter apply to sales, while inventory summarizes the latest publication for that store scope. Decision activity loads independently through the scoped decision and notification endpoints. [Dashboard implementation and verification](STAGE_U1.md)
 
-Open **Analytics** as owner, manager or analyst. Managers and analysts see only their assigned stores. Staff have no access. Date ranges are inclusive UTC days, limited to 366 days. Apply store, city, product, category and ranking filters together. The backend authorizes the store selection and applies the scope before aggregating DuckDB facts. One writer lock keeps a report and its publication checkpoint consistent. Reload fetches the latest published snapshot. Owners can publish pending changes from the dashboard.
+Open **Analytics** as owner, manager or analyst. Managers and analysts see only their assigned stores. Staff have no access. Under **Report filters**, apply store, city, product, category and ranking filters together. Date ranges are inclusive UTC days, limited to 366 days. The report states the dates covered by the publication and flags pending updates. The backend authorizes the store selection and applies the scope before aggregating DuckDB facts. One writer lock keeps a report and its publication checkpoint consistent. Reload fetches the latest snapshot, and owners can publish pending changes. CSV downloads contain the displayed rows of a single drill-down table and the report scope. [Analytics workspace details](STAGE_U2A.md#analytics)
 
 | KPI | Definition |
 |---|---|

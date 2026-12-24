@@ -148,3 +148,87 @@ td button { margin: 0; padding: .3rem .55rem; }
   .signin-shell { grid-template-columns: 1fr; grid-template-rows: minmax(12rem, 36vh) 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+
+.operations-workspace { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.content .operations-workspace article + article { margin-top: 0; }
+.workspace-banner {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .8rem 1.8rem;
+  border-radius: 1rem; background: linear-gradient(115deg, var(--navy), #204841); color: #fff;
+  padding: 1.2rem clamp(1.15rem, 2.8vw, 1.85rem);
+}
+.workspace-banner h1 { margin: 0 0 .4rem; font-size: clamp(2rem, 3.3vw, 2.7rem); }
+.workspace-banner p { color: #e0eeea; margin: 0; }
+.workspace-banner label { width: min(100%, 14rem); margin: 0; font-size: .88rem; }
+.workspace-banner select { width: 100%; color: var(--ink); }
+.workspace-heading { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: .45rem 1rem; margin-bottom: .8rem; }
+.workspace-heading h2, .workspace-heading p, .workspace-heading .actions, .workspace-heading button { margin: 0; }
+.workspace-heading p { margin-top: .2rem; font-size: .9rem; }
+.inventory-metrics > div { background: #f4f8f6; }
+.inventory-freshness { display: flex; align-items: center; gap: .5rem; margin: .75rem 0 0; font-size: .86rem; }
+.inventory-freshness .status-dot { flex: none; }
+.stock-product { display: grid; gap: .16rem; }
+.stock-product small { color: var(--muted); }
+.stock-badge { display: inline-block; border-radius: 2rem; padding: .24rem .62rem; font-size: .81rem; font-weight: 650; white-space: nowrap; }
+.stock-in { background: #dff0e8; color: #175643; }
+.stock-low { background: #faebc8; color: #694408; }
+.stock-out { background: #f9e3de; color: #8b3324; }
+.stock-low-text { color: #79500b; }
+.stock-out-text { color: #8b3324; }
+.table-footer { margin-bottom: 0; align-items: center; }
+.stock-actions { margin-top: .75rem; padding-top: .75rem; border-top: 1px solid var(--line); }
+.stock-actions > summary, .report-filters > summary { color: var(--emerald); cursor: pointer; font-weight: 650; width: fit-content; }
+.inventory-balances > form fieldset { display: flex; flex-wrap: wrap; gap: .6rem .85rem; align-items: end; }
+.inventory-balances > form .bi-filters { flex: 1 1 28rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.25rem), 1fr)); }
+.inventory-balances > form label, .inventory-balances > form button { margin: 0; }
+.inventory-balances > form select { width: 100%; min-width: 0; }
+.stock-dialog {
+  width: min(calc(100% - 2rem), 67rem); max-height: calc(100% - 2rem); padding: clamp(1rem, 2vw, 1.65rem);
+  border: 1px solid var(--line); border-radius: 1rem; color: var(--ink); background: #fff;
+}
+.stock-dialog::backdrop { background: #10212c9e; }
+.stock-dialog .bi-cards { margin: .75rem 0; }
+.publication-actions { margin-bottom: .45rem; }
+.publication-actions button { background: #fff; border-color: var(--line); color: var(--emerald); }
+.publication-actions button:hover:not(:disabled) { background: #eaf2ee; }
+.publication-stamp { margin: .65rem 0 0; font-size: .84rem; }
+.bi-controls .bi-notice { margin-bottom: 0; }
+.report-navigation {
+  display: flex; flex-wrap: wrap; gap: .65rem 1rem; margin: 0; padding: .65rem .85rem;
+  border: 1px solid var(--line); border-radius: .8rem; background: #edf2ef;
+}
+.report-navigation [role=group] { display: grid; gap: .3rem; }
+.report-navigation [role=group] > span { padding-left: .35rem; color: var(--muted); font-size: .8rem; font-weight: 600; }
+.report-navigation [role=group] > div { display: flex; flex-wrap: wrap; gap: .2rem; }
+.report-navigation button { padding: .45rem .55rem; font-size: .87rem; }
+.report-navigation button[aria-pressed=true] { background: var(--emerald); color: #fff; }
+.analytics-period { margin: 0 0 .6rem; }
+.report-chart {
+  --chart-columns: minmax(6.5rem, 1.05fr) minmax(3.5rem, 3fr) minmax(5rem, auto);
+  margin: .85rem 0 1.1rem; padding: .75rem; border: 1px solid var(--line); border-radius: .75rem; background: #f5f8f6;
+}
+.report-chart figcaption { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .35rem; margin-bottom: .7rem; }
+.report-chart figcaption > span, .chart-readout, .chart-legend { color: var(--muted); font-size: .85rem; }
+.chart-axis, .report-chart-row { display: grid; grid-template-columns: var(--chart-columns); gap: .55rem; }
+.chart-axis { padding: 0 .4rem .2rem; color: var(--muted); font-size: .78rem; }
+.chart-axis > div { grid-column: 2; display: flex; justify-content: space-between; gap: .25rem; }
+.report-chart-row {
+  width: 100%; align-items: center; margin: 0; padding: .28rem .4rem; color: var(--ink); background: transparent;
+  text-align: left; font-size: .86rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.report-chart-row:hover:not(:disabled), .report-chart-row:focus-visible, .report-chart-row[aria-pressed=true] { background: #e1eee8; }
+.report-chart-row > span:last-child { text-align: right; }
+.chart-plot { position: relative; display: grid; gap: .16rem; border-radius: .2rem; background: #e6efeb; }
+.chart-plot > i { position: absolute; z-index: 1; inset-block: 0; width: 1px; background: #6d8279; }
+.chart-lane { display: block; position: relative; min-height: .64rem; }
+.chart-lane > span { position: absolute; height: 100%; border-radius: .15rem; }
+.chart-series-0 { background: #247459; }
+.chart-series-1 { background: #365b78; }
+.chart-negative { background: #a24831; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: .8rem; list-style: none; padding: 0; margin: .4rem 0; }
+.chart-legend li { display: flex; align-items: center; gap: .35rem; }
+.chart-legend span { display: block; width: .7rem; height: .7rem; border-radius: .14rem; }
+.chart-readout { margin: .5rem 0 0; padding: .45rem .55rem; border-top: 1px solid var(--line); }
+.report-export { margin-top: 0; }
+@media (max-width: 760px) {
+  .report-chart { --chart-columns: minmax(4rem, 1fr) minmax(2rem, 1fr) minmax(3.3rem, auto); }
+}

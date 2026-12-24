@@ -178,10 +178,16 @@ class RetailTests(unittest.TestCase):
                           dict(username=role, password=PASSWORD, role=role, store_ids=[east]), 201)
                 self.call(member, "/auth/login", "POST", dict(username=role, password=PASSWORD))
                 self.call(member, f"/stores/{west}/inventory", expected=403)
+                self.call(member, f"/stores/{west}/inventory/workspace?q=tea", expected=403)
+                self.call(member, f"/stores/{west}/inventory/workspace/{pid}", expected=403)
+                self.call(member, f"/stores/{west}/inventory/movements?product_id={pid}", expected=403)
                 self.call(member, f"/stores/{west}/orders", "POST", self.draft(pid), 403)
                 self.call(member, "/products", "POST", PRODUCT, 403)
                 self.call(member, "/demo", "POST", expected=403)
                 self.call(member, f"/stores/{east}/inventory")
+                self.assertEqual(self.call(member, f"/stores/{east}/inventory/workspace")["total"], 1)
+                detail = self.call(member, f"/stores/{east}/inventory/workspace/{pid}")
+                self.assertEqual(detail["ledger_quantity"], 11 if role == "staff" else 10)
                 post = f"/stores/{east}/orders"
                 allowed = role in ("manager", "staff")
                 result = self.call(member, post, "POST", self.draft(pid, 1), 201 if allowed else 403)
@@ -191,3 +197,50 @@ class RetailTests(unittest.TestCase):
                 self.call(member, f"/stores/{east}/inventory/movements", "POST",
                           dict(product_id=pid, request_id=uuid4().hex, quantity=1, kind="adjustment",
                                reason="Audit", reference="TEST"), 201 if role == "manager" else 403)
+
+    def test_inventory_workspace_search_filters_pagination_and_reconciliation(self):
+        with self.server() as port:
+            owner = self.enroll(port)
+            east, west = self.store(owner), self.store(owner, "WEST")
+            base = f"/stores/{east}/inventory"
+            workspace = base + "/workspace"
+            empty = self.call(owner, workspace)
+            self.assertEqual((empty["total"], empty["categories"], empty["balances"]), (0, [], []))
+            tea = self.product(owner)
+            soap = self.product(owner, {**PRODUCT, "sku": "SOAP", "name": "Bar soap", "category": "Care"})
+            zero = self.product(owner, {**PRODUCT, "sku": "RICE", "name": "Synthetic rice"})
+            self.stock(owner, west, tea, 25)
+            self.call(owner, workspace + f"/{tea}", expected=404)
+            self.stock(owner, east, tea, 5, "receipt")
+            self.stock(owner, east, soap, 3)
+            self.stock(owner, east, tea, -3, "adjustment")
+            self.call(owner, base + f"/{tea}/threshold", "PUT", {"threshold": 2})
+            self.call(owner, base + f"/{zero}/threshold", "PUT", {"threshold": 0})
+            result = self.call(owner, workspace)
+            self.assertEqual(result["categories"], ["Care", "Grocery"])
+            self.assertEqual(result["total"], 3)
+            self.assertEqual([result["summary"][key] for key in ("balances", "units", "low", "out_of_stock")],
+                             [3, 5, 1, 1])
+            self.assertTrue(result["summary"]["checked_at"])
+            for query, expected in (
+                ("q=tEa-1", [tea]), ("q=BAR+soap", [soap]), ("category=Care&status=in", [soap]),
+                ("category=Grocery&status=low", [tea]), ("status=out", [zero]), ("q=missing", []),
+                ("sort=quantity_desc&limit=1", [soap]), ("sort=quantity_asc&limit=1&offset=1", [tea]),
+                ("sort=name", [soap, zero, tea]),
+            ):
+                with self.subTest(query=query):
+                    page = self.call(owner, workspace + "?" + query)
+                    self.assertEqual([row["product_id"] for row in page["balances"]], expected)
+                    self.assertEqual(page["summary"]["units"], 5)
+            self.call(owner, workspace + "?status=unknown", expected=422)
+            self.call(owner, workspace + "?sort=unknown", expected=422)
+            self.call(owner, workspace + "?limit=101", expected=422)
+            self.call(owner, workspace + "?offset=9223372036854775808", expected=422)
+            detail = self.call(owner, workspace + f"/{tea}")
+            self.assertEqual((detail["quantity"], detail["ledger_quantity"], detail["movement_count"]), (2, 2, 2))
+            self.assertTrue(detail["last_movement_at"])
+            detail = self.call(owner, workspace + f"/{zero}")
+            self.assertEqual((detail["quantity"], detail["ledger_quantity"], detail["movement_count"]), (0, 0, 0))
+            self.assertIsNone(detail["last_movement_at"])
+            history = self.call(owner, base + f"/movements?product_id={tea}")
+            self.assertEqual([(row["quantity"], row["balance_after"]) for row in history], [(-3, 2), (5, 5)])
