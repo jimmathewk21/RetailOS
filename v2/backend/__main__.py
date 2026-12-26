@@ -11,6 +11,7 @@ import uvicorn
 
 from .app import create_app, event
 from .config import Settings
+from .synthetic_workspace import Workspace
 
 
 class LocalServer(uvicorn.Server):
@@ -24,15 +25,23 @@ class LocalServer(uvicorn.Server):
 def main():
     parser = argparse.ArgumentParser(description="Run the local RetailOS backend")
     parser.add_argument("--managed", action="store_true", help="stop when the owner closes stdin")
+    parser.add_argument("--live-workspace", action="store_true", help="open the primary workspace sign-in")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     settings = Settings.from_env()
+    workspace = Workspace(settings.data_dir, force_live=args.live_workspace)
+    with workspace.lock():
+        workspace.select()
+        return serve(args, settings, workspace)
+
+
+def serve(args, settings, workspace):
     if os.environ.get("RETAILOS_DIAGNOSTICS") == "1":
-        settings.data_dir.mkdir(parents=True, exist_ok=True)
-        handler = RotatingFileHandler(settings.data_dir / "backend.log", maxBytes=1024 * 1024,
+        log_dir = workspace.directory
+        handler = RotatingFileHandler(log_dir / "backend.log", maxBytes=1024 * 1024,
                                       backupCount=1, encoding="utf-8")
         logging.getLogger("retailos").addHandler(handler)
-    app = create_app(settings)
+    app = create_app(settings, workspace)
     config = uvicorn.Config(app, host="127.0.0.1", port=settings.port,
                             lifespan="on", access_log=False, timeout_graceful_shutdown=5)
     server = LocalServer(config)
@@ -55,6 +64,6 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (ValueError, OSError) as exc:
+    except (ValueError, OSError, RuntimeError) as exc:
         event("startup.failed", reason=str(exc))
         sys.exit(1)

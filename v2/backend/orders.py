@@ -34,7 +34,7 @@ LEFT JOIN order_reversals r ON r.order_id=o.id
 """
 
 
-def post(db, store, actor, data, *, recorded_at=None):
+def post(db, store, actor, data, *, recorded_at=None, identifier=None):
     actor.require("retail.write", store)
     ordered = sorted((item.product_id, item.quantity) for item in data.items)
     if len({pid for pid, _ in ordered}) != len(ordered):
@@ -59,7 +59,7 @@ def post(db, store, actor, data, *, recorded_at=None):
             raise HTTPException(409, "An order product is missing or inactive")
         sku, name, price, cost, _ = product
         lines.append((pid, sku, name, qty, price, cost))
-    oid = uuid4().hex
+    oid = identifier or uuid4().hex
     total = sum(quantity * price for _, _, _, quantity, price, _ in lines)
     db.execute("""INSERT INTO orders(id,store_id,customer_id,customer_name,actor_id,request_id,request_payload,total_minor,posted_at)
                   VALUES (?,?,?,?,?,?,?,?,coalesce(?,CURRENT_TIMESTAMP))""",
@@ -73,7 +73,7 @@ def post(db, store, actor, data, *, recorded_at=None):
     return oid
 
 
-def reverse(db, store, order, actor, data, *, recorded_at=None):
+def reverse(db, store, order, actor, data, *, recorded_at=None, identifier=None):
     actor.require("orders.reverse", store)
     if db.execute("SELECT 1 FROM orders WHERE id=? AND store_id=?", (order, store)).fetchone() is None:
         raise HTTPException(404, "Order not found")
@@ -82,7 +82,7 @@ def reverse(db, store, order, actor, data, *, recorded_at=None):
         if prior[1] != data.reason:
             raise HTTPException(409, "The order was already reversed")
         return prior[0]
-    rid = uuid4().hex
+    rid = identifier or uuid4().hex
     db.execute("""INSERT INTO order_reversals(id,order_id,actor_id,reason,reversed_at)
                   VALUES (?,?,?,?,coalesce(?,CURRENT_TIMESTAMP))""", (rid, order, actor.id, data.reason, recorded_at))
     for pid, qty in db.execute("SELECT product_id,quantity FROM order_items WHERE order_id=?", (order,)).fetchall():

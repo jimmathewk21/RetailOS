@@ -86,6 +86,10 @@ def apply_record(db, actor, dataset, key, group):
             request_id=stable_request(dataset, key), customer_id=cid,
             items=[Item(product_id=product_id(db, line["sku"]), quantity=line["quantity"]) for line in group],
         ))
+    return record_shipment(db, actor, sid, data)
+
+
+def record_shipment(db, actor, sid, data, *, identifier=None):
     active_record(db, "stores", sid, "Store")
     shipped = shipment_date(data["shipped_date"], "shipped_date")
     promised = shipment_date(data["promised_date"], "promised_date")
@@ -95,7 +99,7 @@ def apply_record(db, actor, dataset, key, group):
         raise HTTPException(422, "Shipment dates are inconsistent or actual dates are in the future")
     if promised.year > 2100:
         raise HTTPException(422, "promised_date must be year 2100 or earlier")
-    shipment = uuid4().hex
+    shipment = identifier or uuid4().hex
     db.execute("INSERT INTO shipments VALUES (?, ?, ?, ?, ?)",
                (shipment, sid, shipped.isoformat(), promised.isoformat(), delivered.isoformat() if delivered else None))
     audit(db, "shipment.imported", actor.id, shipment)

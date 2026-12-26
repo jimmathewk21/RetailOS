@@ -49,16 +49,16 @@ def read_permission(actor, permission):
     return permission if permission in actor.permissions or "owner" in actor.roles else "analytics.read"
 
 
-def create_product(db, data):
-    pid = uuid4().hex
+def create_product(db, data, *, identifier=None):
+    pid = identifier or uuid4().hex
     db.execute("""INSERT INTO products(id, sku, name, category, cost_minor, price_minor, active)
                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
                (pid, data.sku, data.name, data.category, data.cost_minor, data.price_minor, data.active))
     return pid
 
 
-def create_customer(db, data, *, registered_at=None):
-    cid = uuid4().hex
+def create_customer(db, data, *, registered_at=None, identifier=None):
+    cid = identifier or uuid4().hex
     db.execute("INSERT INTO customers(id,name,contact,active,registered_at) VALUES (?,?,?,?,coalesce(?,CURRENT_TIMESTAMP))",
                (cid, data.name, data.contact, data.active, registered_at))
     return cid

@@ -61,7 +61,7 @@ def movement(db, store, product, quantity, kind, reason, reference, actor, *,
     return mid, result[0]
 
 
-def record_stock_change(db, store_id, actor, data):
+def record_stock_change(db, store_id, actor, data, *, recorded_at=None):
     actor.require("inventory.write", store_id)
     prior = db.execute("""SELECT id,balance_after,product_id,quantity,kind,reason,reference
                           FROM inventory_movements WHERE store_id=? AND request_id=?""",
@@ -79,9 +79,9 @@ def record_stock_change(db, store_id, actor, data):
     ).fetchone():
         raise HTTPException(409, "Opening stock is only available before the first movement")
     mid, balance = movement(db, store_id, data.product_id, data.quantity, data.kind, data.reason,
-                            data.reference, actor.id, request_id=data.request_id)
+                            data.reference, actor.id, request_id=data.request_id, recorded_at=recorded_at)
     audit(db, "inventory." + data.kind, actor.id, mid)
-    event(db, "inventory.changed", store_id, movement=mid)
+    event(db, "inventory.changed", store_id, movement=mid, recorded_at=recorded_at)
     return {"id": mid, "balance_after": balance}
 
 

@@ -77,7 +77,7 @@ def set_access(db, user_id, data):
     db.executemany("INSERT INTO user_stores VALUES (?, ?)", ((user_id, store) for store in stores))
 
 
-def accounts_router(storage):
+def accounts_router(storage, workspace_mode="live", workspace_dates=None):
     router = APIRouter(prefix="/api")
     limit = AttemptLimit()
     recovery_limit = AttemptLimit(maximum=5)
@@ -92,7 +92,8 @@ def accounts_router(storage):
                 if exc.status_code != 401:
                     raise
                 user = None
-            return {"enrollment_required": not enrolled(db), "user": user}
+            return {"enrollment_required": not enrolled(db), "user": user, "workspace": workspace_mode,
+                    "workspace_dates": workspace_dates if user else None}
 
     @router.post("/auth/enroll", status_code=201)
     def enroll(data: NewAccount, response: Response):

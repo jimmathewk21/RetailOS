@@ -2,6 +2,7 @@ import { createContext, useContext, useState } from "react";
 import type { ReactNode } from "react";
 import { Form } from "./accounts";
 import { api } from "./api";
+import type { ReportingDates } from "./api";
 import { DataState, money, Table, useData, value } from "./retail-shared";
 
 type Sale = {
@@ -321,8 +322,8 @@ function Content({ panel, data }: { panel: Panel; data: Report }) {
   }
 }
 
-export function Analytics({ owner }: { owner: boolean }) {
-  const [filters, setFilters] = useState(initialFilters);
+export function Analytics({ owner, dates }: { owner: boolean; dates?: ReportingDates }) {
+  const [filters, setFilters] = useState(() => ({ ...initialFilters(), ...dates }));
   const [version, setVersion] = useState(0);
   const [notice, setNotice] = useState("");
   const [panel, setPanel] = useState<Panel>("Overview");

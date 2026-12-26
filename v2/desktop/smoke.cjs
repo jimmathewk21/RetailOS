@@ -8,7 +8,8 @@ const { randomBytes } = require("node:crypto");
 
 async function verify(dir, password, phase) {
   const child = runElectron([path.join(__dirname, "smoke-window.cjs"), phase], {
-    env: { ...process.env, RETAILOS_DATA_DIR: dir, RETAILOS_PORT: "0", RETAILOS_SMOKE_PASSWORD: password },
+    env: { ...process.env, RETAILOS_DATA_DIR: dir, RETAILOS_PORT: "0", RETAILOS_SMOKE_PASSWORD: password,
+      RETAILOS_SMOKE_SANDBOX_PASSWORD: "Synthetic-" + password },
     stdio: ["ignore", "pipe", "inherit"], windowsHide: true,
   });
   let output = "";
@@ -28,16 +29,25 @@ async function verify(dir, password, phase) {
   }
 }
 
-async function main() {
+async function verifyLaunches(phases, message) {
   const dir = mkdtempSync(path.join(tmpdir(), "retailos-smoke-"));
   try {
     const password = randomBytes(32).toString("hex");
-    await verify(dir, password, "--retail-setup");
-    await verify(dir, password, "--retail-restart");
-    await verify(dir, password, "--restore-restart");
-    console.log("Desktop acceptance verified two-line sales, CSV validation and duplicates, role scope, analytics, AI, decisions, procurement, transfer, backup and restart restoration. All three listeners released.");
+    for (const phase of phases) await verify(dir, password, phase);
+    console.log(message);
   } finally {
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
+  }
+}
+
+async function main() {
+  if (!process.argv.includes("--synthetic-only")) {
+    await verifyLaunches(["--retail-setup", "--retail-restart", "--restore-restart"],
+      "Desktop acceptance verified sales, CSV validation, role scope, analytics, AI, procurement and backup/restore. All three listeners released.");
+  }
+  if (!process.argv.includes("--retail-only")) {
+    await verifyLaunches(["--synthetic-prepare", "--synthetic-open", "--synthetic-restart", "--synthetic-return"],
+      "Synthetic desktop acceptance verified generation, all nine reports, training, restart and primary workspace isolation. All four listeners released.");
   }
 }
 

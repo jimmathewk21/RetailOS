@@ -102,6 +102,8 @@ Version 1 of `retail_events` references the SQLite store and either a posted/rev
 
 ## Data Hub
 
+Owners can use **Synthetic retail data** to preview, generate and publish a reproducible retail dataset. The generator writes to managed sandbox databases and creates an independent owner account. Use the Data Hub switch and restart RetailOS to enter or leave the sandbox. The shell displays its mode, and the backend separates its data, authentication and permitted modules. [Generator workflow and limits](STAGE_U2B.md)
+
 Sign in as owner and open **Data Hub**. Choose a dataset and UTF-8 comma-delimited CSV, then select **Preview file**. Review the row outcomes and select **Confirm import** to apply valid records. **Synchronize warehouse** publishes the latest consistent SQLite snapshot. Both actions, import history, quarantine and global publication status are owner-only in the backend.
 
 Files may include a UTF-8 BOM and have a header, up to 512 KiB and up to 1,000 data records. Header order is flexible. Blank rows are skipped. Additional or duplicate headers and malformed quoting are file errors. Per-record problems stay in the job as quarantined rows. References are case-insensitive and unique per dataset across the workspace. Boolean values are `true` or `false`. Blank optional `active` defaults to true.

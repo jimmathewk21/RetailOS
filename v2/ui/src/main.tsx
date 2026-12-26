@@ -103,6 +103,8 @@ function Workspace() {
     return () => window.removeEventListener("retailos-session-ended", refresh);
   }, [refresh]);
   const user = identity?.user;
+  const sandbox = identity?.workspace === "synthetic";
+  const dates = identity?.workspace_dates ?? undefined;
   const stores = useData<Store[]>(user && (page === "Orders" || page === "Inventory") ? "/stores" : null);
   useEffect(() => {
     if (!user) return;
@@ -113,7 +115,8 @@ function Workspace() {
 
   if (!user) return <main className="signin-shell">
     <div className="signin-scene"><div className="signin-brand"><span className="brand-mark" aria-hidden="true">R</span>
-      <span className="brand">RetailOS</span></div><p>Retail management workspace</p></div>
+      <span className="brand">RetailOS</span>{sandbox && <span className="stock-badge stock-low">Synthetic sandbox</span>}</div>
+      <p>{sandbox ? "Fictional retail data" : "Retail management workspace"}</p></div>
     {error ? <section className="login"><article><p role="alert">{error}</p>
       <button onClick={refresh}>Try again</button></article></section>
       : identity ? <Login enroll={identity.enrollment_required} refresh={refresh} notice={notice} />
@@ -151,6 +154,7 @@ function Workspace() {
         aria-label={collapsed ? "Expand navigation" : "Collapse navigation"} aria-controls="workspace-navigation"
         aria-expanded={!collapsed}><Icon name="Menu" /></button>
         <span className="brand-mark" aria-hidden="true">R</span><span className="brand">RetailOS</span>
+        {sandbox && <span className="stock-badge stock-low">Synthetic sandbox</span>}
         <span className="header-page">{page === "Overview" && permission("analytics.read") ? "Executive dashboard" : page}</span>
       </div>
       <div className="header-account"><span><strong>{user.username}</strong><small>{role}</small></span>
@@ -160,12 +164,13 @@ function Workspace() {
       <aside>
         <nav id="workspace-navigation" aria-label="Workspace">{["Overview", "Products", "Stores", ...(permission("retail.read") ? ["Customers"] : []),
           "Inventory", "Orders", ...(owner ? ["Data Hub"] : []), ...(permission("analytics.read") ? ["Analytics"] : []),
-          ...(permission("ai.read") ? ["AI"] : []), ...(permission("decisions.read") ? ["Decision Centre"] : []),
-          "Account", ...(owner ? ["Users", "Backups"] : [])].map(item)}</nav>
+          ...(permission("ai.read") ? ["AI"] : []), ...(!sandbox && permission("decisions.read") ? ["Decision Centre"] : []),
+          "Account", ...(owner ? sandbox ? ["Users"] : ["Users", "Backups"] : [])].map(item)}</nav>
       </aside>
       <section className="content">
         {error && <p role="alert">{error}</p>}
-        {page === "Overview" ? <><Dashboard analytics={permission("analytics.read")} decisions={permission("decisions.read")} navigate={navigate} /><Status />
+        {page === "Overview" ? <><Dashboard analytics={permission("analytics.read")} decisions={!sandbox && permission("decisions.read")}
+          navigate={navigate} dates={dates} /><Status />
           {owner && <article><h2>Demonstration data</h2>
             <p>Add a synthetic store, three products, one customer and opening stock to this workspace.</p>
             <Form submit="Load demonstration data" message={demo} onSave={async () => {
@@ -173,13 +178,13 @@ function Workspace() {
               setDemo(result.created ? "Demonstration data added." : "Demonstration data is already present.");
             }} />
           </article>}
-          {owner && <p>Set up an offline recovery credential in Account and keep a current backup.</p>}
+          {owner && !sandbox && <p>Set up an offline recovery credential in Account and keep a current backup.</p>}
         </> : page === "Products" || page === "Stores" || page === "Customers"
           ? <Catalog key={page} kind={page} owner={owner} />
           : page === "Inventory" ? <DataState load={stores}>{items => <Inventory stores={items} writable={permission("inventory.write")} />}</DataState>
           : page === "Orders" ? <DataState load={stores}>{items => <Orders stores={items} canPost={permission("retail.write")} canReverse={permission("orders.reverse")} />}</DataState>
-          : page === "Data Hub" && owner ? <DataHub />
-          : page === "Analytics" && permission("analytics.read") ? <Analytics owner={owner} />
+          : page === "Data Hub" && owner ? <DataHub sandbox={sandbox} />
+          : page === "Analytics" && permission("analytics.read") ? <Analytics owner={owner} dates={dates} />
           : page === "AI" && permission("ai.read") ? <Predictive owner={owner} />
           : page === "Decision Centre" && permission("decisions.read")
             ? <Decisions owner={owner} manager={permission("decisions.manage")} />

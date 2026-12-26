@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { AnalyticsWorkspace } from "./analytics";
-import type { Store } from "./api";
+import type { ReportingDates, Store } from "./api";
 import { DataState, money, Table, useData } from "./retail-shared";
 
 type Report = NonNullable<AnalyticsWorkspace["report"]>;
@@ -109,14 +109,15 @@ function DecisionSummary({ navigate }: { navigate: (page: string) => void }) {
   </article>;
 }
 
-export function Dashboard({ analytics, decisions, navigate }: {
-  analytics: boolean; decisions: boolean; navigate: (page: string) => void;
+export function Dashboard({ analytics, decisions, navigate, dates }: {
+  analytics: boolean; decisions: boolean; navigate: (page: string) => void; dates?: ReportingDates;
 }) {
-  const [period, setPeriod] = useState(30);
+  const [period, setPeriod] = useState(dates ? 0 : 30);
   const [store, setStore] = useState("");
   const stores = useData<Store[]>(analytics ? "/stores" : null);
   const end = Date.now();
-  const query = new URLSearchParams({ start: utcDay(end - (period - 1) * 86400000), end: utcDay(end), limit: "5" });
+  const range = dates && period === 0 ? dates : { start: utcDay(end - (period - 1) * 86400000), end: utcDay(end) };
+  const query = new URLSearchParams({ ...range, limit: "5" });
   if (store) query.set("store", store);
   const load = useData<AnalyticsWorkspace>(analytics ? "/analytics?" + query : null);
   return <div className="dashboard">
@@ -127,6 +128,7 @@ export function Dashboard({ analytics, decisions, navigate }: {
     {analytics && <>
       <div className="dashboard-toolbar">
         <label>Reporting period<select value={period} onChange={event => setPeriod(Number(event.target.value))}>
+          {dates && <option value={0}>Generated history (UTC)</option>}
           {[30, 90, 120].map(days => <option key={days} value={days}>Last {days} days (UTC)</option>)}
         </select></label>
         <DataState load={stores}>{items => <label>Store scope<select value={store} onChange={event => setStore(event.target.value)}>

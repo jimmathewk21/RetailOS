@@ -3,6 +3,7 @@ const { mkdirSync, readFileSync, writeFileSync } = require("node:fs");
 const path = require("node:path");
 const assert = require("node:assert/strict");
 const { launch } = require("./workspace.cjs");
+const { verifySynthetic } = require("./synthetic-smoke.cjs");
 
 app.setPath("userData", path.join(process.env.RETAILOS_DATA_DIR, "profile"));
 function fail(err) {
@@ -146,6 +147,13 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
   const contents = window.webContents;
   contents.backgroundThrottling = false;
   window.setSize(1024, 720);
+  const syntheticPhase = process.argv.find(argument => argument.startsWith("--synthetic-"));
+  if (syntheticPhase) {
+    await verifySynthetic(window, syntheticPhase, captureView);
+    console.log("SMOKE_READY " + origin);
+    window.close();
+    return;
+  }
   const restart = process.argv.includes("--retail-restart");
   const restored = process.argv.includes("--restore-restart");
   if (restart) {

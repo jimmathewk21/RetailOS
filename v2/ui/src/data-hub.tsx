@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Form } from "./accounts";
 import { api } from "./api";
 import { DataState, Pager, stamp, Table, useData, value } from "./retail-shared";
+import { SyntheticData } from "./synthetic";
 
 type Job = {
   id: string; dataset: string; file_name: string; previewed_at: string; applied_at: string | null;
@@ -17,7 +18,7 @@ type Publication = {
 const importsPath = "/data/imports";
 const warehousePath = "/data/warehouse";
 
-export function DataHub() {
+export function DataHub({ sandbox }: { sandbox: boolean }) {
   const [dataset, setDataset] = useState("products");
   const [job, setJob] = useState("");
   const [offset, setOffset] = useState(0);
@@ -25,8 +26,8 @@ export function DataHub() {
   const [refresh, setRefresh] = useState(0);
   const [notice, setNotice] = useState("");
   const [publishMessage, setPublishMessage] = useState("");
-  const schemas = useData<Schemas>(importsPath + "/schemas");
-  const history = useData<Job[]>(importsPath, revision);
+  const schemas = useData<Schemas>(sandbox ? null : importsPath + "/schemas");
+  const history = useData<Job[]>(sandbox ? null : importsPath, revision);
   const preview = useData<Preview>(job ? `${importsPath}/${job}?offset=${offset}` : null, revision);
   const status = useData<Publication>(warehousePath, refresh);
   useEffect(() => {
@@ -46,6 +47,8 @@ export function DataHub() {
 
   return <>
     <h1>Data Hub</h1>
+    <SyntheticData sandbox={sandbox} />
+    {!sandbox && <>
     <article>
       <h2>Import a CSV</h2>
       <p>Preview a UTF-8 CSV of up to 512 KiB and 1,000 records. Confirm to apply the valid rows.</p>
@@ -94,6 +97,7 @@ export function DataHub() {
           item.dataset, item.applied_at ? "Confirmed" : "Previewed", item.accepted, item.rejected, item.duplicate,
         ] }))} />}</DataState>
     </article>
+    </>}
     <article><h2>Analytical warehouse</h2>
       <DataState load={status}>{info => <dl>
         <div><dt>Status</dt><dd>{info.pending ? "Updates pending" : "Up to date"}</dd></div>

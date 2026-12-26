@@ -30,6 +30,8 @@ from .predictive_demo import predictive_demo_router
 from .procurement import procurement_router
 from .recovery import Recovery
 from .storage import Storage
+from .synthetic_jobs import SyntheticJobs
+from .synthetic_workspace import SYNTHETIC_SOURCE, Workspace
 from .warehouse import Warehouse, warehouse_router
 
 
@@ -46,32 +48,45 @@ def error(status, code, message, headers=None):
                         status_code=status, headers=headers)
 
 
-def create_app(settings: Settings):
-    storage = Storage(settings.data_dir)
+def create_app(settings: Settings, workspace=None):
+    workspace = workspace or Workspace(settings.data_dir)
+    sandbox = workspace.mode == "synthetic"
+    storage = Storage(workspace.directory)
     warehouse = Warehouse(storage)
     trainer = Trainer(storage)
     automation = DecisionAutomation(storage)
     recovery = Recovery(storage)
+    synthetic = SyntheticJobs(workspace)
     desktop_key = os.environ.get("RETAILOS_DESKTOP_KEY", "")
 
     @asynccontextmanager
     async def lifespan(app):
         storage.open()
         try:
+            with storage.read() as db:
+                source_id = db.execute("SELECT id FROM analytical_source").fetchone()[0]
+                if (sandbox and source_id != SYNTHETIC_SOURCE + workspace.marker["run_id"]
+                        or not sandbox and source_id.startswith(SYNTHETIC_SOURCE)):
+                    raise ValueError("Database identity does not match the selected workspace")
             warehouse.initialize()
-            recovery.apply(warehouse)
+            if not sandbox:
+                recovery.apply(warehouse)
             trainer.initialize()
-            automation.initialize()
+            if not sandbox:
+                automation.initialize()
+            synthetic.recover()
             stopped = asyncio.Event()
-            auto_publish = asyncio.create_task(warehouse.refresh_loop(stopped))
-            auto_decisions = asyncio.create_task(automation.loop(stopped))
+            tasks = [asyncio.create_task(warehouse.refresh_loop(stopped))]
+            if not sandbox:
+                tasks.append(asyncio.create_task(automation.loop(stopped)))
             event("backend.ready")
             try:
                 yield
             finally:
                 stopped.set()
-                await asyncio.gather(auto_publish, auto_decisions)
+                await asyncio.gather(*tasks)
                 await asyncio.to_thread(trainer.close)
+                await asyncio.to_thread(synthetic.close)
         finally:
             storage.close()
             event("backend.stopped")
@@ -80,21 +95,24 @@ def create_app(settings: Settings):
                   openapi_url=None)
     app.state.storage = storage
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1"])
-    app.include_router(accounts_router(storage))
+    dates = {key: workspace.marker["config"][key] for key in ("start", "end")} if sandbox else None
+    app.include_router(accounts_router(storage, workspace.mode, dates))
     app.include_router(catalog_router(storage))
     app.include_router(inventory_router(storage))
     app.include_router(orders_router(storage))
     app.include_router(demo_router(storage))
-    app.include_router(ingestion_router(storage))
     app.include_router(warehouse_router(storage, warehouse))
     app.include_router(analytics_router(storage))
     app.include_router(analytics_demo_router(storage))
     app.include_router(predictive_router(storage, trainer))
     app.include_router(predictive_demo_router(storage))
-    app.include_router(decision_router(storage))
-    app.include_router(procurement_router(storage))
-    app.include_router(automation_router(storage, automation))
-    app.include_router(recovery.router())
+    app.include_router(synthetic.router(storage))
+    if not sandbox:
+        app.include_router(ingestion_router(storage))
+        app.include_router(decision_router(storage))
+        app.include_router(procurement_router(storage))
+        app.include_router(automation_router(storage, automation))
+        app.include_router(recovery.router())
 
     @app.middleware("http")
     async def response_headers(request: Request, call_next):

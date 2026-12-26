@@ -21,6 +21,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .auth import audit, principal
 from .storage import MIGRATIONS
+from .synthetic_workspace import SYNTHETIC_SOURCE
 
 
 DATABASE = "operations.sqlite3"
@@ -49,6 +50,8 @@ def check_snapshot(db, expected):
     if (db.execute("PRAGMA quick_check(1)").fetchone() != ("ok",)
             or db.execute("PRAGMA foreign_key_check").fetchone()):
         raise ValueError("Backup database failed integrity checks")
+    if db.execute("SELECT id FROM analytical_source").fetchone()[0].startswith(SYNTHETIC_SOURCE):
+        raise ValueError("Synthetic datasets cannot be restored as live backups")
     if not db.execute("""SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id
                           WHERE u.enabled=1 AND r.role_id='owner'
                           AND EXISTS (SELECT 1 FROM owner_enrollment)""").fetchone():

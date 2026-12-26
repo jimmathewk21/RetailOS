@@ -229,6 +229,8 @@ td button { margin: 0; padding: .3rem .55rem; }
 .chart-legend span { display: block; width: .7rem; height: .7rem; border-radius: .14rem; }
 .chart-readout { margin: .5rem 0 0; padding: .45rem .55rem; border-top: 1px solid var(--line); }
 .report-export { margin-top: 0; }
+.synthetic-preview { margin: 1rem 0; padding-top: .3rem; border-top: 1px solid var(--line); }
+.synthetic-preview .bi-cards { margin: .5rem 0; }
 @media (max-width: 760px) {
   .report-chart { --chart-columns: minmax(4rem, 1fr) minmax(2rem, 1fr) minmax(3.3rem, auto); }
 }
