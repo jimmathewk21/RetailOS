@@ -182,7 +182,8 @@ function Workspace() {
         </> : page === "Products" || page === "Stores" || page === "Customers"
           ? <Catalog key={page} kind={page} owner={owner} />
           : page === "Inventory" ? <DataState load={stores}>{items => <Inventory stores={items} writable={permission("inventory.write")} />}</DataState>
-          : page === "Orders" ? <DataState load={stores}>{items => <Orders stores={items} canPost={permission("retail.write")} canReverse={permission("orders.reverse")} />}</DataState>
+          : page === "Orders" ? <DataState load={stores}>{items => <Orders stores={items} sandbox={sandbox} userId={user.id}
+            canPost={permission("retail.write")} canReverse={permission("orders.reverse")} />}</DataState>
           : page === "Data Hub" && owner ? <DataHub sandbox={sandbox} />
           : page === "Analytics" && permission("analytics.read") ? <Analytics owner={owner} dates={dates} />
           : page === "AI" && permission("ai.read") ? <Predictive owner={owner} />

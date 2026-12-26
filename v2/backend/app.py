@@ -25,6 +25,7 @@ from .decisions import decision_router
 from .inventory import inventory_router
 from .ingestion import ingestion_router
 from .orders import orders_router
+from .pos import pos_router
 from .predictive import Trainer, predictive_router
 from .predictive_demo import predictive_demo_router
 from .procurement import procurement_router
@@ -100,6 +101,7 @@ def create_app(settings: Settings, workspace=None):
     app.include_router(catalog_router(storage))
     app.include_router(inventory_router(storage))
     app.include_router(orders_router(storage))
+    app.include_router(pos_router(storage))
     app.include_router(demo_router(storage))
     app.include_router(warehouse_router(storage, warehouse))
     app.include_router(analytics_router(storage))

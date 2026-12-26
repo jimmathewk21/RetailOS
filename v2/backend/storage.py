@@ -65,7 +65,35 @@ MIGRATIONS = (
                restore_id TEXT NOT NULL
            ) STRICT""",
     ),
+    (
+        """CREATE TABLE order_payments (
+               order_id TEXT PRIMARY KEY NOT NULL REFERENCES orders(id),
+               method TEXT NOT NULL CHECK(method IN ('cash','upi','card')),
+               amount_minor INTEGER NOT NULL CHECK(amount_minor>=0),
+               tendered_minor INTEGER,
+               change_minor INTEGER,
+               reference TEXT,
+               store_name TEXT NOT NULL,
+               store_code TEXT NOT NULL,
+               cashier_name TEXT NOT NULL,
+               checkout_payload TEXT NOT NULL,
+               CHECK((method='cash' AND tendered_minor IS NOT NULL AND change_minor IS NOT NULL
+                      AND tendered_minor>=amount_minor AND change_minor=tendered_minor-amount_minor AND reference IS NULL)
+                  OR (method IN ('upi','card') AND tendered_minor IS NULL AND change_minor IS NULL))
+           ) STRICT""",
+        "CREATE INDEX order_history_by_payment ON order_payments(method,order_id)",
+    ),
 )
+
+
+def migrate(db):
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if version > len(MIGRATIONS):
+        raise RuntimeError("Operational schema requires a newer RetailOS version")
+    for index, migration in enumerate(MIGRATIONS[version:], start=version + 1):
+        for statement in migration:
+            db.execute(statement)
+        db.execute(f"PRAGMA user_version = {index}")
 
 
 class Storage:
@@ -110,13 +138,7 @@ class Storage:
             with closing(self._connect(create=True)) as db:
                 db.execute("PRAGMA journal_mode = WAL")
             with self.transaction() as db:
-                version = db.execute("PRAGMA user_version").fetchone()[0]
-                if version > len(MIGRATIONS):
-                    raise RuntimeError("Operational schema requires a newer RetailOS version")
-                for index, migration in enumerate(MIGRATIONS[version:], start=version + 1):
-                    for statement in migration:
-                        db.execute(statement)
-                    db.execute(f"PRAGMA user_version = {index}")
+                migrate(db)
             self.check()
         except BaseException:
             self.close()

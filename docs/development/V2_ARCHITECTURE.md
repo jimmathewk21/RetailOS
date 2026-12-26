@@ -80,6 +80,8 @@ The desktop boundary assumes a trusted OS account. Other software with equivalen
 
 ## Retail operations
 
+The **Orders** workspace includes the Point of Sale. The cashier requests a stock-checked quote, then records one cash, UPI or card payment. POS checkout revalidates prices and quantities and writes the payment with the order and stock ledger in one SQLite transaction. History and printable receipts use persisted sale details. [Cashier workflow and checkout contracts](STAGE_U3.md)
+
 **Products**, **Stores** and **Customers** provide owner catalog management. **Inventory** shows balances, low-stock thresholds and movement history. **Orders** lets authorized users post one or more items, choose a customer or anonymous sale and view posted order details. Owners and assigned managers can record whole-order reversals. A reversal restores the original quantities even if a catalog record is now inactive.
 
 | Operation | Owner | Store Manager | Staff | Analyst |

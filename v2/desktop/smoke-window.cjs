@@ -14,7 +14,8 @@ function fail(err) {
 
 async function captureView(window, name) {
   const output = process.env.RETAILOS_SMOKE_SCREENSHOTS;
-  if (!output) return;
+  const view = process.env.RETAILOS_SMOKE_CAPTURE_ONLY;
+  if (!output || (view && view !== name)) return;
   const contents = window.webContents;
   window.showInactive();
   mkdirSync(output, { recursive: true });
@@ -239,6 +240,8 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
       click("Inventory");
       await waitFor(() => teaBalance(12) && pageText("SMOKE-RECEIPT"));
       click("Orders");
+      await waitFor(() => [...document.querySelectorAll(".pos-tabs button")].some(button => button.textContent === "Order history"));
+      click("Order history");
       await waitFor(() => document.querySelector('[aria-label^="View order "]'));
       document.querySelector('[aria-label^="View order "]').click();
       await waitFor(() => pageText("Order details") && pageText("₹257.50") &&
@@ -463,19 +466,20 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
     click("Save threshold");
     await waitFor(() => pageText("Low-stock threshold saved.") && document.querySelector(".table-wrap .stock-low"));
     click("Orders");
-    await waitFor(() => [...document.querySelectorAll("button")].some(node => node.textContent === "Create order"));
-    click("Create order");
-    await waitFor(() => document.querySelector('[name=line-product-0] option[value]:not([value=""])'));
-    chooseProduct("line-product-0", "Demo Assam Tea");
-    const quantity = document.querySelector('[name=line-quantity-0]');
+    await waitFor(() => document.querySelector('[aria-label="Add Demo Assam Tea"]'));
+    document.querySelector('[aria-label="Add Demo Assam Tea"]').click();
+    await waitFor(() => document.querySelector('[aria-label="Quantity for Demo Assam Tea"]'));
+    const quantity = document.querySelector('[aria-label="Quantity for Demo Assam Tea"]');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(quantity, "2");
     quantity.dispatchEvent(new Event("input", { bubbles: true }));
-    click("Add item");
-    await waitFor(() => document.querySelector('[name=line-product-1] option[value]:not([value=""])'));
-    chooseProduct("line-product-1", "Demo Bar Soap");
-    await waitFor(() => pageText("Estimated total ₹257.50"));
-    click("Post order");
-    await waitFor(() => pageText("Order posted.") && pageText("Order details") && pageText("₹257.50"));
+    document.querySelector('[aria-label="Add Demo Bar Soap"]').click();
+    await waitFor(() => pageText("Estimated subtotal") && pageText("₹257.50"));
+    click("Review checkout");
+    await waitFor(() => document.querySelector(".pos-checkout[open]"));
+    click("Complete checkout");
+    await waitFor(() => document.querySelector(".pos-receipt[open]")?.innerText.includes("₹257.50"));
+    click("Close receipt");
+    await waitFor(() => !document.querySelector(".pos-receipt[open]"));
     click("Inventory");
     await waitFor(() => teaBalance(12) && balance("Demo Bar Soap", 7));
     click("Data Hub");
@@ -610,7 +614,7 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
       throw Error("Restore did not schedule: " + document.body.innerText.slice(-300));
     })()`);
   } else {
-    assert.match(result.text, /SQLite · schema 8/);
+    assert.match(result.text, /SQLite · schema 9/);
     assert.match(result.text, /DuckDB · connected/);
     assert.ok(result.cookieHidden);
     assert.ok(result.staffLimited);

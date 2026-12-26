@@ -11,6 +11,10 @@ export type Identity = {
   user: (Omit<User, "enabled"> & { permissions: string[] }) | null;
 };
 
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
 export async function api<T>(path: string, method = "GET", data?: object, timeout = 8000): Promise<T> {
   const body = data instanceof Blob ? { headers: { "Content-Type": "text/csv" }, body: data }
     : data ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) } : {};
@@ -23,7 +27,7 @@ export async function api<T>(path: string, method = "GET", data?: object, timeou
     if (response.status === 401 && !path.startsWith("/auth/")) {
       window.dispatchEvent(new Event("retailos-session-ended"));
     }
-    throw new Error(result.error?.message || "RetailOS could not complete the request.");
+    throw new ApiError(response.status, result.error?.message || "RetailOS could not complete the request.");
   }
   return result;
 }

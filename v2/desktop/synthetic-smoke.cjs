@@ -1,3 +1,5 @@
+const { postSyntheticSale, reverseSyntheticSale } = require("./pos-smoke.cjs");
+
 async function verifySynthetic(window, phase, captureView) {
   const contents = window.webContents;
   await contents.executeJavaScript(`(() => {
@@ -16,22 +18,28 @@ async function verifySynthetic(window, phase, captureView) {
       }
       throw Error("Synthetic desktop screen timed out: " + document.body.innerText.slice(-480));
     };
-    const request = async (path, method = "GET") => {
-      const response = await fetch("/api" + path, { method });
+    const request = async (path, method = "GET", data) => {
+      const response = await fetch("/api" + path, { method, ...(data ? {
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
+      } : {}) });
       if (!response.ok) throw Error(path + " returned " + response.status);
       return response.json();
     };
     const fill = (name, value) => { document.querySelector("[name=" + name + "]").value = value; };
+    const input = (target, value) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(target, value);
+      target.dispatchEvent(new Event("input", { bubbles: true }));
+    };
     const choose = (name, value) => {
       const input = document.querySelector("[name=" + name + "]");
       input.value = value;
       input.dispatchEvent(new Event("change", { bubbles: true }));
     };
     const navigate = name => click(name, "aside nav button");
-    const authenticate = async (sandbox, enroll = false) => {
+    const authenticate = async (sandbox, enroll = false, username) => {
       await wait(() => document.querySelector("[name=password]"));
       if (text("Synthetic sandbox") !== sandbox) throw Error("Incorrect workspace identity at sign-in");
-      fill("username", sandbox ? "sandbox-owner" : "desktop-primary");
+      fill("username", username ?? (sandbox ? "sandbox-owner" : "desktop-primary"));
       fill("password", sandbox ? ${JSON.stringify(process.env.RETAILOS_SMOKE_SANDBOX_PASSWORD)}
         : ${JSON.stringify(process.env.RETAILOS_SMOKE_PASSWORD)});
       click(enroll ? "Create owner account" : "Sign in");
@@ -40,10 +48,14 @@ async function verifySynthetic(window, phase, captureView) {
         throw Error("Persistent workspace badge is incorrect");
       }
     };
-    window.syntheticSmoke = { text, click, wait, request, fill, choose, navigate, authenticate };
+    const switchAccount = async username => {
+      click("Sign out");
+      await authenticate(true, false, username);
+    };
+    window.syntheticSmoke = { text, click, wait, request, fill, choose, navigate, authenticate, switchAccount, input };
   })()`);
   const run = body => contents.executeJavaScript(`(async () => {
-    const {text, click, wait, request, fill, choose, navigate, authenticate} = window.syntheticSmoke;
+    const {text, click, wait, request, fill, choose, navigate, authenticate, switchAccount, input} = window.syntheticSmoke;
     ${body}
   })()`);
 
@@ -121,6 +133,7 @@ async function verifySynthetic(window, phase, captureView) {
         throw Error("Predictive workspace did not train on the synthetic publication");
       }
     `);
+    await postSyntheticSale(window, run, captureView);
   } else if (phase === "--synthetic-restart") {
     await run(`
       await authenticate(true);
@@ -128,6 +141,9 @@ async function verifySynthetic(window, phase, captureView) {
       const result = await request("/synthetic");
       const model = await request("/predictive");
       if (result.dataset.summary.orders < 5000 || !model.model) throw Error("Sandbox did not persist");
+    `);
+    await reverseSyntheticSale(window, run, captureView);
+    await run(`
       navigate("Data Hub");
       await wait(() => text("Open primary workspace on restart"));
       click("Open primary workspace on restart");
@@ -142,7 +158,7 @@ async function verifySynthetic(window, phase, captureView) {
       }
       const stock = await request("/stores/" + shops[0].id + "/inventory/workspace");
       if (stock.summary.units !== 30 || stock.summary.balances !== 3 ||
-          (await request("/users")).some(user => user.username === "sandbox-owner")) {
+          (await request("/users")).length !== 1 || (await request("/stores/" + shops[0].id + "/orders")).length) {
         throw Error("Primary data or accounts changed during sandbox use");
       }
     `);

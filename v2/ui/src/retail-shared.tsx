@@ -6,7 +6,8 @@ export type Product = { id: string; sku: string; name: string; category: string;
 export type Customer = { id: string; name: string; active: number; contact?: string; registered_at?: string };
 export type Stock = { product_id: string; sku: string; name: string; active: number; quantity: number; threshold: number };
 export type Movement = { id: string; sku: string; name: string; kind: string; quantity: number; balance_after: number; reason: string; reference: string; username: string; recorded_at: string };
-export type Order = { id: string; customer_name: string | null; total_minor: number; posted_at: string; username: string; reversal_id: string | null; reversal_reason: string | null; reversed_at: string | null };
+export type PaymentMethod = "cash" | "upi" | "card";
+export type Order = { id: string; customer_name: string | null; total_minor: number; posted_at: string; username: string; reversal_id: string | null; reversal_reason: string | null; reversed_at: string | null; payment_method: PaymentMethod | null };
 export type OrderDetail = Order & { items: { product_id: string; sku: string; name: string; quantity: number; price_minor: number; cost_minor?: number; total_minor: number }[] };
 
 const currency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });

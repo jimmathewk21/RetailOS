@@ -20,7 +20,7 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from .auth import audit, principal
-from .storage import MIGRATIONS
+from .storage import MIGRATIONS, migrate
 from .synthetic_workspace import SYNTHETIC_SOURCE
 
 
@@ -29,6 +29,7 @@ MANIFEST = "manifest.json"
 MAX_DATABASE = 128 * 1024 * 1024
 MAX_ARCHIVE = MAX_DATABASE + 8192
 FORMAT = 1
+LEGACY_POS_VERSION = 8
 log = logging.getLogger("retailos")
 
 
@@ -43,9 +44,17 @@ def schema(db):
                          WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name""").fetchall()
 
 
-def check_snapshot(db, expected):
-    if (db.execute("PRAGMA user_version").fetchone()[0] != len(MIGRATIONS)
-            or schema(db) != expected):
+def check_snapshot(db, expected, *, allow_legacy=False):
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if allow_legacy and version == LEGACY_POS_VERSION:
+        with closing(sqlite3.connect(":memory:")) as reference:
+            for migration in MIGRATIONS[:LEGACY_POS_VERSION]:
+                for statement in migration:
+                    reference.execute(statement)
+            expected = schema(reference)
+    elif version != len(MIGRATIONS):
+        raise ValueError("Backup schema does not match this release")
+    if schema(db) != expected:
         raise ValueError("Backup schema does not match this release")
     if (db.execute("PRAGMA quick_check(1)").fetchone() != ("ok",)
             or db.execute("PRAGMA foreign_key_check").fetchone()):
@@ -56,6 +65,10 @@ def check_snapshot(db, expected):
                           WHERE u.enabled=1 AND r.role_id='owner'
                           AND EXISTS (SELECT 1 FROM owner_enrollment)""").fetchone():
         raise ValueError("Backup has no enrolled, active owner")
+    if version >= 9 and db.execute("""SELECT 1 FROM order_payments p JOIN orders o ON o.id=p.order_id
+                                     WHERE p.amount_minor<>o.total_minor LIMIT 1""").fetchone():
+        raise ValueError("Backup contains inconsistent POS payment totals")
+    return version
 
 
 def file_digest(path):
@@ -112,19 +125,30 @@ def extract_archive(archive, snapshot):
         manifest = json.loads(source.read(MANIFEST))
         size = source.getinfo(DATABASE).file_size
         if (not isinstance(manifest, dict) or manifest.get("format") != FORMAT
-                or manifest.get("schema") != len(MIGRATIONS)
+                or manifest.get("schema") not in (LEGACY_POS_VERSION, len(MIGRATIONS))
                 or manifest.get("bytes") != size or not 0 < size <= MAX_DATABASE):
             raise ValueError("Backup format, schema or size is unsupported")
         with source.open(DATABASE) as payload, snapshot.open("xb") as destination:
             shutil.copyfileobj(payload, destination, length=1024 * 1024)
         if file_digest(snapshot) != manifest.get("sha256"):
             raise ValueError("Backup checksum does not match")
+        return manifest["schema"]
+
+
+def upgrade_snapshot(snapshot):
+    with closing(sqlite3.connect(snapshot)) as candidate, candidate:
+        candidate.execute("PRAGMA journal_mode = DELETE")
+        candidate.execute("BEGIN IMMEDIATE")
+        migrate(candidate)
 
 
 def stage_archive(archive, snapshot, expected):
-    extract_archive(archive, snapshot)
+    archived_version = extract_archive(archive, snapshot)
     with closing(open_snapshot(snapshot)) as candidate:
-        check_snapshot(candidate, expected)
+        if check_snapshot(candidate, expected, allow_legacy=True) != archived_version:
+            raise ValueError("Backup manifest and database versions differ")
+    if archived_version != len(MIGRATIONS):
+        upgrade_snapshot(snapshot)
     with closing(sqlite3.connect(snapshot)) as candidate, candidate:
         candidate.execute("PRAGMA journal_mode = DELETE")
         candidate.execute("DELETE FROM sessions")
@@ -152,7 +176,8 @@ class Recovery:
         try:
             with closing(open_snapshot(self.pending)) as candidate:
                 with self.storage.read() as live:
-                    check_snapshot(candidate, schema(live))
+                    expected = schema(live)
+                    version = check_snapshot(candidate, expected, allow_legacy=True)
                     marker = candidate.execute("SELECT restore_id FROM workspace_restore").fetchone()
                     if marker is None or not re.fullmatch(r"[0-9a-f]{32}", marker[0]):
                         raise ValueError("Restore marker is invalid")
@@ -162,7 +187,12 @@ class Recovery:
                         with tempfile.TemporaryDirectory(dir=self.storage.directory) as scratch:
                             safety = create_archive(live, Path(scratch))
                             os.replace(safety, safety_path)
-                if not applied:
+            if not applied:
+                if version != len(MIGRATIONS):
+                    upgrade_snapshot(self.pending)
+                with closing(open_snapshot(self.pending)) as candidate:
+                    if version != len(MIGRATIONS):
+                        check_snapshot(candidate, expected)
                     with closing(sqlite3.connect(self.storage.operational, timeout=5)) as live:
                         candidate.backup(live)
                     applied = True
