@@ -9,7 +9,7 @@ import { DataState, money, Pager, stamp, Table, useData, value } from "./retail-
 import type { Order, OrderDetail } from "./retail-shared";
 import { StorePicker } from "./stock";
 
-type Access = { canPost: boolean; canReverse: boolean; sandbox: boolean; userId: string };
+type Access = { canPost: boolean; canReverse: boolean; sandbox: boolean; network: boolean; userId: string };
 
 export function Orders({ stores, ...access }: Access & { stores: Store[] }) {
   const [id, setId] = useState(stores.find(store => store.active)?.id ?? stores[0]?.id ?? "");
@@ -22,7 +22,7 @@ export function Orders({ stores, ...access }: Access & { stores: Store[] }) {
   </div>;
 }
 
-function OrderWorkspace({ store, canPost, canReverse, sandbox, userId }: Access & { store: Store }) {
+function OrderWorkspace({ store, canPost, canReverse, sandbox, network, userId }: Access & { store: Store }) {
   const [creating, setCreating] = useState(canPost);
   const [selected, setSelected] = useState("");
   const [notice, setNotice] = useState("");
@@ -39,7 +39,7 @@ function OrderWorkspace({ store, canPost, canReverse, sandbox, userId }: Access 
     </nav>}
     {notice && <p role="status" className="pos-feedback">{notice}</p>}
     {canPost && <div hidden={showHistory}>
-      <Cashier path={pos} storageKey={`retailos-checkout-${userId}-${store.id}`} posted={result => {
+      <Cashier path={pos} guestOnly={network} storageKey={`retailos-checkout-${userId}-${store.id}`} posted={result => {
         setNotice("Sale posted. Payment recorded.");
         setSelected(result.id);
         setReceipt(result);
@@ -51,14 +51,14 @@ function OrderWorkspace({ store, canPost, canReverse, sandbox, userId }: Access 
         setNotice("Order reversed and stock restored.");
         setRevision(v => v + 1);
       }} />}
-    {showHistory && <OrderHistory path={orders} revision={revision} open={id => { setSelected(id); setNotice(""); }} />}
+    {showHistory && <OrderHistory path={orders} revision={revision} guestOnly={network} open={id => { setSelected(id); setNotice(""); }} />}
     {receipt && <ReceiptPreview receipt={receipt} sandbox={sandbox} close={() => setReceipt(undefined)} />}
   </>;
 }
 
 const emptyFilters = { q: "", start: "", end: "", customer: "", payment: "", reversed: "" };
 
-function OrderHistory({ path, revision, open }: { path: string; revision: number; open: (id: string) => void }) {
+function OrderHistory({ path, revision, guestOnly, open }: { path: string; revision: number; guestOnly: boolean; open: (id: string) => void }) {
   const [filters, setFilters] = useState(emptyFilters);
   const [offset, setOffset] = useState(0);
   const query = new URLSearchParams(Object.entries({ ...filters, offset: String(offset) }).filter(([, text]) => text));
@@ -74,7 +74,7 @@ function OrderHistory({ path, revision, open }: { path: string; revision: number
     }}>
       <div className="bi-filters">
         <label>Order identifier<input type="search" name="q" maxLength={100} defaultValue={filters.q} /></label>
-        <label>Customer<input type="search" name="customer" maxLength={100} defaultValue={filters.customer} /></label>
+        {!guestOnly && <label>Customer<input type="search" name="customer" maxLength={100} defaultValue={filters.customer} /></label>}
         <label>Start date (UTC)<input type="date" name="start" defaultValue={filters.start} /></label>
         <label>End date (UTC)<input type="date" name="end" defaultValue={filters.end} /></label>
         <label>Payment method<select name="payment" defaultValue={filters.payment}>

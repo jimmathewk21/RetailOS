@@ -65,7 +65,7 @@ def create_app(settings: Settings, workspace=None):
     listener = NetworkListener.from_env(master) if master else None
     store = StoreClient(storage) if settings.mode == "store" else None
     store_sync = StoreSync(storage, store) if store else None
-    warehouse = Warehouse(storage)
+    warehouse = Warehouse(storage, network=master is not None)
     trainer = Trainer(storage)
     automation = DecisionAutomation(storage)
     recovery = Recovery(storage)
@@ -123,8 +123,8 @@ def create_app(settings: Settings, workspace=None):
     dates = {key: workspace.marker["config"][key] for key in ("start", "end")} if sandbox else None
     app.include_router(accounts_router(storage, workspace.mode, dates, settings.mode))
     if master:
-        for router in (master_admin(storage, master, listener), catalog_router(storage, mode="master"),
-                       warehouse_router(storage, warehouse), analytics_router(storage)):
+        for router in (master_admin(storage, master, listener, warehouse), catalog_router(storage, mode="master"),
+                       warehouse_router(storage, warehouse), analytics_router(storage, network=True)):
             app.include_router(router)
     elif store:
         for router in (store_admin(storage, store, store_sync), catalog_router(storage, mode="store"),

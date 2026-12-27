@@ -72,6 +72,8 @@ def catalog_router(storage, *, mode="standalone"):
                  offset: Offset = 0):
         with storage.read() as db:
             actor = principal(db, request)
+            if mode == "master":
+                owner(actor)
             actor.require(read_permission(actor, "retail.read"))
             fields = "id, sku, name, category, price_minor, active"
             if can_view_cost(actor):

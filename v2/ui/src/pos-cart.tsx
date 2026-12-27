@@ -32,7 +32,9 @@ function availability(product: Product) {
   return <span className="stock-badge stock-in">{product.available} available</span>;
 }
 
-export function Cashier({ path, storageKey, posted }: { path: string; storageKey: string; posted: (receipt: Receipt) => void }) {
+export function Cashier({ path, storageKey, posted, guestOnly }: {
+  path: string; storageKey: string; posted: (receipt: Receipt) => void; guestOnly: boolean;
+}) {
   const [saved] = useState<PendingSale | null>(() => {
     const stored = sessionStorage.getItem(storageKey);
     return stored ? JSON.parse(stored) : null;
@@ -55,7 +57,7 @@ export function Cashier({ path, storageKey, posted }: { path: string; storageKey
   const [scanningSku, setScanningSku] = useState(false);
   const searchInput = useRef<HTMLInputElement>(null);
   const catalog = useData<Catalog>(path + "/products?" + new URLSearchParams({ q: search.trim(), category, offset: String(offset) }), revision);
-  const customers = useData<Customer[]>("/customers?active=true&q=" + encodeURIComponent(customerSearch));
+  const customers = useData<Customer[]>(guestOnly ? null : "/customers?active=true&q=" + encodeURIComponent(customerSearch));
   const customerChoices = customers.data ?? [];
   const choices = customer && !customerChoices.some(choice => choice.id === customer.id) ? [customer, ...customerChoices] : customerChoices;
   // Keep filters available while loading a replacement product page.
@@ -201,7 +203,7 @@ export function Cashier({ path, storageKey, posted }: { path: string; storageKey
           {Number(line.quantity) > (catalog.data?.items.find(product => product.id === line.product.id)?.available ?? line.product.available)
             && <p className="pos-stock-warning">Quantity exceeds the last checked stock.</p>}
         </div>)}
-        <div className="pos-customers">
+        {guestOnly ? <p>Guest sale</p> : <div className="pos-customers">
           <label>Find customer<input type="search" maxLength={100} value={customerSearch}
             onChange={event => setCustomerSearch(event.target.value)} /></label>
           <label>Customer<select value={customer?.id ?? ""} name="posCustomer"
@@ -209,7 +211,7 @@ export function Cashier({ path, storageKey, posted }: { path: string; storageKey
             <option value="">Guest sale</option>
             {choices.map(choice => <option key={choice.id} value={choice.id}>{choice.name} · {choice.id.slice(0, 8)}</option>)}
           </select></label>
-        </div>
+        </div>}
         {customers.error && <p role="alert">{customers.error} <button onClick={customers.retry}>Retry customers</button></p>}
         <dl className="pos-total"><div><dt>Estimated subtotal</dt><dd>{money(estimated)}</dd></div></dl>
         {error && <p role="alert">{error}</p>}

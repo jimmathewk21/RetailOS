@@ -24,19 +24,27 @@ export function minor(value: string) {
   return cents;
 }
 
-export function useData<T>(url: string | null, revision = 0) {
+export function useData<T>(url: string | null, revision = 0, refreshMs = 0) {
   const [loaded, setLoaded] = useState<{ url: string; revision: number; data?: T; error?: string }>();
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     if (!url) return;
     let active = true;
-    api<T>(url).then(data => {
-      if (active) setLoaded({ url, revision, data });
-    }).catch(err => {
-      if (active) setLoaded({ url, revision, error: err instanceof Error ? err.message : "Could not load data." });
-    });
-    return () => { active = false; };
-  }, [url, revision, retry]);
+    let busy = false;
+    async function load() {
+      if (busy || !url) return;
+      busy = true;
+      try {
+        const data = await api<T>(url);
+        if (active) setLoaded({ url, revision, data });
+      } catch (err) {
+        if (active) setLoaded({ url, revision, error: err instanceof Error ? err.message : "Could not load data." });
+      } finally { busy = false; }
+    }
+    void load();
+    const timer = refreshMs ? window.setInterval(load, refreshMs) : null;
+    return () => { active = false; if (timer !== null) window.clearInterval(timer); };
+  }, [url, revision, retry, refreshMs]);
   const result = loaded?.url === url && loaded?.revision === revision ? loaded : undefined;
   return { ...result, retry: () => { setLoaded(undefined); setRetry(retry + 1); } };
 }

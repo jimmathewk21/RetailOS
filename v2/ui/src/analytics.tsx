@@ -21,13 +21,13 @@ type Report = {
     covered_days: number; average_inventory_minor: number | null; turnover: number | null };
   stock_exceptions: { store: string; sku: string; name: string; quantity: number; threshold: number }[];
   delivery: { shipments: number; completed: number; average_days: number | null; on_time: number;
-    pending: number; delayed: number; on_time_rate: number | null };
+    pending: number; delayed: number; on_time_rate: number | null } | null;
   seasonal_categories: { period: string; category: string; units: number }[];
   seasonal_products: { period: string; id: string; sku: string; name: string; units: number }[];
-  acquisition: { period: string; new: number; returning: number }[];
+  acquisition: { period: string; new: number; returning: number }[] | null;
   customer_value: { revenue_minor: number; profit_minor: number; buyers: number; repeat_buyers: number;
     customers_with_activity: number; purchases: number; repeat_rate: number | null;
-    average_value_minor: number | null; frequency: number | null };
+    average_value_minor: number | null; frequency: number | null } | null;
   basket_orders: number;
   pairs: { a: string; b: string; a_name: string; b_name: string; a_sku: string; b_sku: string; frequency: number;
     support: number | null; a_confidence: number | null; b_confidence: number | null; lift: number | null }[];
@@ -252,7 +252,8 @@ function Content({ panel, data }: { panel: Panel; data: Report }) {
           row.store, row.name + " · " + row.sku, row.quantity, row.threshold,
         ] }))} />
     </>;
-    case "Delivery": return <>
+    case "Delivery": return !data.delivery ? <><h2>Delivery performance</h2>
+      <p>Unavailable. Stores do not synchronize shipments.</p></> : <>
       <h2>Delivery performance</h2>
       <p>Shipments are grouped by ship date. Product and category filters do not apply to shipment records.</p>
       {data.delivery.shipments ? <><Cards items={[["Completed shipments", data.delivery.completed],
@@ -284,7 +285,8 @@ function Content({ panel, data }: { panel: Panel; data: Report }) {
         records={data.seasonal_products.map(row => ({ id: row.period + "/" + row.id,
           cells: [monthLabel(row.period), row.name + " · " + row.sku, row.units] }))} />
     </>;
-    case "Acquisition": return <>
+    case "Acquisition": return !data.acquisition || !data.customer_value ? <><h2>Customer acquisition</h2>
+      <p>Unavailable. Store checkout records guest sales.</p></> : <>
       <h2>Customer acquisition</h2>
       <p>Acquisition is based on the earliest valid purchase visible in the selected locations. Purchases before the available history may be missing.</p>
       {data.customer_value.buyers > 0 ? <>
@@ -296,7 +298,8 @@ function Content({ panel, data }: { panel: Panel; data: Report }) {
           records={data.acquisition.map(row => ({ id: row.period, cells: [monthLabel(row.period), row.new, row.returning] }))} />
       </> : <p>No identified buyers with valid orders match these filters.</p>}
     </>;
-    case "Customer value": return <>
+    case "Customer value": return !data.customer_value ? <><h2>Historical realized customer value</h2>
+      <p>Unavailable. Store checkout records guest sales.</p></> : <>
       <h2>Historical realized customer value</h2>
       <p>Revenue and gross profit from identified customer activity during the reported period.</p>
       {data.customer_value.customers_with_activity ? <Cards items={[
@@ -322,8 +325,10 @@ function Content({ panel, data }: { panel: Panel; data: Report }) {
   }
 }
 
-export function Analytics({ owner, dates }: { owner: boolean; dates?: ReportingDates }) {
-  const [filters, setFilters] = useState(() => ({ ...initialFilters(), ...dates }));
+export function Analytics({ owner, dates, network = false, initialStore = "" }: {
+  owner: boolean; dates?: ReportingDates; network?: boolean; initialStore?: string;
+}) {
+  const [filters, setFilters] = useState(() => ({ ...initialFilters(), ...dates, store: initialStore }));
   const [version, setVersion] = useState(0);
   const [notice, setNotice] = useState("");
   const [panel, setPanel] = useState<Panel>("Overview");
@@ -352,7 +357,7 @@ export function Analytics({ owner, dates }: { owner: boolean; dates?: ReportingD
   ];
   return <div className="operations-workspace">
     <header className="workspace-banner"><div><h1>Analytics</h1>
-      <p>Sales, operations and customer reporting from the published warehouse.</p></div>
+      <p>{network ? "Consolidated sales and inventory from the published warehouse." : "Sales, operations and customer reporting from the published warehouse."}</p></div>
       <button className="button-secondary" onClick={refresh}>Reload analytics</button>
     </header>
     <article className="bi-controls">
@@ -395,12 +400,12 @@ export function Analytics({ owner, dates }: { owner: boolean; dates?: ReportingD
             setNotice(result.updated ? "Warehouse published." : "Warehouse already current.");
           } finally { refresh(); }
         }} />
-        <Form submit="Load analytics demo" onSave={async () => {
+        {!network && <Form submit="Load analytics demo" onSave={async () => {
           const result = await api<Demo & { created: boolean }>("/analytics/demo", "POST");
           setNotice(result.created ? "Synthetic analytics data loaded. Publish to view it." : "Analytics demo dates selected.");
           refresh();
           setFilters({ ...initialFilters(), start: result.start, end: result.end });
-        }} />
+        }} />}
       </div>}
       {notice && <p role="status">{notice}</p>}
       <DataState load={load}>{workspace => <>
@@ -408,6 +413,7 @@ export function Analytics({ owner, dates }: { owner: boolean; dates?: ReportingD
         {workspace.freshness.pending && <p className="bi-notice">{published
           ? "Warehouse updates are pending. Results reflect the last successful publication."
           : "Warehouse updates are pending. Reports will appear after the first publication."}</p>}
+        {network && <p>Delivery and identified-customer reports are unavailable for synchronized guest sales.</p>}
       </>}</DataState>
     </article>
     <nav className="report-navigation" aria-label="Analytics sections">

@@ -140,6 +140,9 @@ class SynchronizationTests(unittest.TestCase):
             self.assertEqual(self.balances(a, shop_a), {tea: 5, soap: 3})
             self.assertEqual(self.balances(b, shop_b), {rice: 8})
             self.assertEqual(self.facts()["openings"], 3)
+            overview = self.call(master, "/network")
+            self.assertEqual(overview["counts"], {"stores": 2, "enrolled": 2, "revoked": 0, "blocked": 0})
+            self.assertEqual({row["id"]: row["applied_revision"] for row in overview["stores"]}, {shop_a: 1, shop_b: 1})
             self.call(a, "/stores/" + shop_b + "/inventory", expected=403)
             self.call(a, "/products", "POST", products[0], 403)
             self.call(master, "/stores/" + shop_a + "/inventory/movements", "POST", {}, 404)
@@ -152,6 +155,9 @@ class SynchronizationTests(unittest.TestCase):
             cash = {"method": "cash", "tendered_minor": 3000}
             self.sale(analyst, shop_a, [(tea, 1, 1000)], cash, expected=403)
             self.call(analyst, "/network/sync", "POST", expected=403)
+            store_status = self.call(analyst, "/network")
+            self.assertEqual(store_status["assignment"]["store_id"], shop_a)
+            self.assertNotIn("trust_sha256", store_status)
             token_a = Vault(self.root / "Store-A").load()["token"]
             self.assertEqual(self.remote(PREFIX + "/catalog/0")[0], 401)
             self.assertEqual(self.remote(PREFIX + "/catalog/0", token=token_a)[1]["catalog"]["store_id"], shop_a)
@@ -200,6 +206,17 @@ class SynchronizationTests(unittest.TestCase):
 
             reopened = master_process.enter_context(self.runtime("Master", self.master_settings))
             master = self.login(reopened, "network-owner")
+            self.call(master, "/users", "POST", {"username": "master-analyst", "password": PASSWORD, "role": "analyst",
+                                                "store_ids": [shop_b]}, 201)
+            scoped = self.login(reopened, "master-analyst")
+            self.call(scoped, "/network", expected=403)
+            self.call(scoped, f"/network/stores/{shop_b}/summary", expected=403)
+            self.call(scoped, "/products", expected=403)
+            self.call(scoped, "/analytics?store=" + shop_a, expected=403)
+            with Storage(self.root / "Master").transaction() as db:
+                db.execute("UPDATE network_devices SET last_contact=? WHERE store_id=?", (int(time.time()) - 121, shop_a))
+            summary_a = next(row for row in self.call(master, "/network")["stores"] if row["id"] == shop_a)
+            self.assertEqual(summary_a["contact_state"], "stale")
             self.call(master, "/products/" + tea, "PUT", {**products[0], "price_minor": 1400, "cost_minor": 900})
             self.assertEqual(publish(shop_a, [(tea, 0), (soap, 0)])["revision"], 2)
             one, two, three = queued
@@ -207,6 +224,8 @@ class SynchronizationTests(unittest.TestCase):
                 self.assertEqual(self.deliver(token_a, attack)[0], 403)
             self.assertEqual(self.deliver(token_a, {**one, "protocol_version": 9})[1]["blocked"]["code"], "unsupported")
             self.assertEqual(self.deliver(token_a, two)[1]["blocked"]["code"], "gap")
+            blocked = next(row for row in self.call(master, "/network")["stores"] if row["id"] == shop_a)
+            self.assertEqual((blocked["blocked_reason"], blocked["blocked_event"]), ("gap", two["event_id"]))
             self.assertEqual(self.deliver(token_a, {**one, "payload": {}})[1]["blocked"]["code"], "invalid")
             wrong_price = {**one["payload"], "total_minor": 1}
             invalid = {**one, "payload": wrong_price, "payload_sha256": payload_digest(wrong_price)}
@@ -231,6 +250,31 @@ class SynchronizationTests(unittest.TestCase):
             for store, expected in ((None, (3150, 1600)), (shop_a, (2450, 1100)), (shop_b, (700, 500))):
                 summary = self.report(master, store)
                 self.assertEqual((summary["revenue_minor"], summary["profit_minor"]), expected)
+            day = sale_a["posted_at"][:10]
+            dated = "/analytics?start=" + day + "&end=" + day
+            published = self.call(master, dated)
+            report = published["report"]
+            self.assertFalse(published["freshness"]["pending"])
+            self.assertEqual(len(report["daily"]), 1)
+            self.assertEqual(set(item["id"] for item in report["stores"]), {shop_a, shop_b})
+            self.assertEqual(set(item["id"] for item in report["products_revenue"]), {tea, soap, rice})
+            self.assertEqual(report["inventory"]["units"], 14)
+            self.assertEqual(report["inventory"]["covered_days"], 1)
+            self.assertAlmostEqual(report["inventory"]["turnover"], 1550 / 4725, places=6)
+            self.assertEqual(report["seasonal_categories"][0]["units"], 4)
+            self.assertEqual((report["basket_orders"], report["pairs"][0]["frequency"]), (2, 1))
+            self.assertTrue(all(report[key] is None for key in ("delivery", "acquisition", "customer_value")))
+            limited = self.call(scoped, dated)
+            self.assertEqual(limited["report"]["summary"]["revenue_minor"], 700)
+            self.assertEqual([item["id"] for item in limited["options"]["products"]], [rice])
+            self.call(scoped, dated + "&product=" + tea, expected=422)
+            drill = self.call(master, f"/network/stores/{shop_a}/summary")
+            self.assertEqual({row["product_id"]: row["quantity"] for row in drill["inventory"]}, {tea: 5, soap: 2})
+            self.assertEqual(drill["payments"], [{"method": "cash", "posted_count": 1, "posted_minor": 2450, "net_minor": 2450}])
+            self.call(master, "/products/" + tea, "PUT", {**products[0], "price_minor": 1400, "cost_minor": 900, "active": False})
+            self.assertTrue(self.call(master, "/network")["warehouse"]["pending"])
+            self.call(master, "/data/warehouse/publish", "POST")
+            self.assertEqual(self.call(master, dated)["report"]["inventory"]["units"], 14)
 
             details = self.call(a, f"/stores/{shop_a}/orders/{sale_a['id']}")
             historical = next(item for item in details["items"] if item["product_id"] == tea)
@@ -254,5 +298,8 @@ class SynchronizationTests(unittest.TestCase):
             self.call(b, "/network/sync", "POST")
             denied = self.await_value(lambda: self.call(b, "/network")["sync"], lambda item: bool(item["error"]))
             self.assertEqual((denied["pending"], denied["error"]), (1, "Master rejected device access"))
+            overview = self.call(master, "/network")
+            self.assertEqual(overview["counts"]["revoked"], 1)
+            self.assertEqual(next(row for row in overview["stores"] if row["id"] == shop_b)["contact_state"], "revoked")
             self.assertEqual(self.facts()["orders"], (2, 3150))
             print(f"Two Store catalog bootstrap and ACK {boot_ms:.1f} ms; restart/replay and both Store ACKs {resumed_ms:.1f} ms")

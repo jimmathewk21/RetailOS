@@ -109,8 +109,8 @@ function DecisionSummary({ navigate }: { navigate: (page: string) => void }) {
   </article>;
 }
 
-export function Dashboard({ analytics, decisions, navigate, dates }: {
-  analytics: boolean; decisions: boolean; navigate: (page: string) => void; dates?: ReportingDates;
+export function Dashboard({ analytics, decisions, navigate, dates, network = false }: {
+  analytics: boolean; decisions: boolean; navigate: (page: string) => void; dates?: ReportingDates; network?: boolean;
 }) {
   const [period, setPeriod] = useState(dates ? 0 : 30);
   const [store, setStore] = useState("");
@@ -122,7 +122,8 @@ export function Dashboard({ analytics, decisions, navigate, dates }: {
   const load = useData<AnalyticsWorkspace>(analytics ? "/analytics?" + query : null);
   return <div className="dashboard">
     <div className="dashboard-hero"><h1>{analytics ? "Executive dashboard" : "Retail workspace"}</h1>
-      <p>{analytics ? "Sales, stock and decisions across your authorized stores." : "View inventory, post sales and review orders."}</p>
+      <p>{network ? "Published sales and inventory from your authorized Stores."
+        : analytics ? "Sales, stock and decisions across your authorized stores." : "View inventory, post sales and review orders."}</p>
       <button onClick={() => navigate(analytics ? "Analytics" : "Orders")}>{analytics ? "Open analytics" : "Open orders"}</button>
     </div>
     {analytics && <>

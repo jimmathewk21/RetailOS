@@ -43,6 +43,13 @@ PROJECTIONS = (
     ("fact_shipments", """id VARCHAR PRIMARY KEY, store_id VARCHAR, shipped_date DATE, promised_date DATE, delivered_date DATE""",
      "SELECT id, store_id, shipped_date, promised_date, delivered_date FROM shipments"),
 )
+CATALOG_PROJECTION = (
+    "fact_catalog_assignment", "store_id VARCHAR, product_id VARCHAR, active BOOLEAN, PRIMARY KEY(store_id,product_id)",
+    """SELECT d.store_id,json_extract(item.value,'$.id'),json_extract(item.value,'$.active')
+       FROM sync_device_progress p JOIN network_devices d ON d.id=p.device_id
+       JOIN sync_catalogs c ON c.store_id=d.store_id AND c.revision=p.catalog_revision
+       CROSS JOIN json_each(c.catalog,'$.products') item""",
+)
 HISTORIES = {
     "dim_product": ("sku", "name", "category", "cost_minor", "price_minor", "active"),
     "dim_customer": ("registered_at", "active"),
@@ -57,13 +64,15 @@ DATE_LIMITS = """SELECT min(d), max(d) FROM (
 
 
 class Warehouse:
-    def __init__(self, storage):
+    def __init__(self, storage, *, network=False):
         self.storage = storage
+        self.projections = (*PROJECTIONS, CATALOG_PROJECTION) if network else PROJECTIONS
+        self.projection_version = 2 if network else 1
         self.last_failure = None
 
     def initialize(self):
         with self.storage.publication() as target:
-            for name, ddl, _ in PROJECTIONS:
+            for name, ddl, _ in self.projections:
                 target.execute(f"CREATE TABLE IF NOT EXISTS {name} ({ddl})")
             target.execute("ALTER TABLE fact_inventory_movements ADD COLUMN IF NOT EXISTS unit_cost_minor BIGINT")
             target.execute("""CREATE TABLE IF NOT EXISTS dim_date (
@@ -71,6 +80,7 @@ class Warehouse:
             target.execute("""CREATE TABLE IF NOT EXISTS publication_checkpoint (
                               singleton INTEGER PRIMARY KEY CHECK(singleton=1), source_id VARCHAR,
                               source_revision BIGINT, event_sequence BIGINT, published_at VARCHAR)""")
+            target.execute("ALTER TABLE publication_checkpoint ADD COLUMN IF NOT EXISTS projection_version INTEGER DEFAULT 1")
             for name in HISTORIES:
                 target.execute(f"""CREATE TABLE IF NOT EXISTS {name}_history AS
                                    SELECT *, 0::BIGINT AS source_revision, NULL::TIMESTAMP AS observed_at
@@ -82,14 +92,14 @@ class Warehouse:
         # Status and publication take database locks in the same order.
         with self.storage.analytical_read() as target, self.storage.read() as source:
             source_id, revision = source.execute("SELECT id,revision FROM analytical_source").fetchone()
-            checkpoint = target.execute("""SELECT source_id,source_revision,event_sequence,published_at
+            checkpoint = target.execute("""SELECT source_id,source_revision,event_sequence,published_at,projection_version
                                            FROM publication_checkpoint""").fetchone()
             return {
                 "source_revision": revision,
                 "published_revision": checkpoint[1] if checkpoint else None,
                 "event_sequence": checkpoint[2] if checkpoint else None,
                 "published_at": checkpoint[3] if checkpoint else None,
-                "pending": not checkpoint or checkpoint[:2] != (source_id, revision),
+                "pending": not checkpoint or checkpoint[:2] != (source_id, revision) or checkpoint[4] != self.projection_version,
                 "last_failure": self.last_failure,
             }
 
@@ -108,8 +118,8 @@ class Warehouse:
         # cannot publish an older snapshot over a newer one.
         with self.storage.publication() as target, self.storage.read() as source:
             source_id, revision = source.execute("SELECT id,revision FROM analytical_source").fetchone()
-            checkpoint = target.execute("SELECT source_id,source_revision FROM publication_checkpoint").fetchone()
-            if checkpoint == (source_id, revision):
+            checkpoint = target.execute("SELECT source_id,source_revision,projection_version FROM publication_checkpoint").fetchone()
+            if checkpoint == (source_id, revision, self.projection_version):
                 return False
             started_at = datetime.now(timezone.utc)
             max_event, unknown = source.execute("""SELECT coalesce(max(sequence),0),
@@ -119,7 +129,7 @@ class Warehouse:
             if checkpoint and (checkpoint[0] != source_id or checkpoint[1] > revision):
                 for name in HISTORIES:
                     target.execute(f"DELETE FROM {name}_history")
-            for name, _, sql in PROJECTIONS:
+            for name, _, sql in self.projections:
                 target.execute(f"DELETE FROM {name}")
                 cursor = source.execute(sql)
                 columns = len(cursor.description)
@@ -142,8 +152,8 @@ class Warehouse:
                               FROM generate_series(CAST(? AS DATE), CAST(? AS DATE), INTERVAL 1 DAY) AS t(d)""",
                            [first, last])
             target.execute("DELETE FROM publication_checkpoint")
-            target.execute("INSERT INTO publication_checkpoint VALUES (1, ?, ?, ?, ?)",
-                           [source_id, revision, max_event, started_at.isoformat()])
+            target.execute("INSERT INTO publication_checkpoint VALUES (1, ?, ?, ?, ?, ?)",
+                           [source_id, revision, max_event, started_at.isoformat(), self.projection_version])
         return True
 
     @staticmethod

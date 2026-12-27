@@ -54,7 +54,7 @@ def records(target, sql, args):
     return [dict(zip(keys, row)) for row in cursor.fetchall()]
 
 
-def metrics(target, scope, start, end, store, city, product, category, limit):
+def metrics(target, scope, start, end, store, city, product, category, limit, *, network=False):
     # All analytical facts are joined to these authorized stores before any business aggregation.
     cte = """WITH scoped_stores AS (
         SELECT * FROM dim_store WHERE (? OR list_contains(?::VARCHAR[],id))
@@ -93,11 +93,14 @@ def metrics(target, scope, start, end, store, city, product, category, limit):
     categories = query(f"""SELECT p.category,{SALES} FROM sales f JOIN scoped_products p ON f.product_id=p.id
                             GROUP BY 1 ORDER BY revenue_minor DESC,p.category""")
 
-    current = query("""SELECT count(*) AS balances, coalesce(sum(i.quantity),0) AS units,
+    assignment = ("LEFT JOIN fact_catalog_assignment a ON i.store_id=a.store_id AND i.product_id=a.product_id"
+                  if network else "")
+    active_product = "coalesce(a.active,p.active)" if network else "p.active"
+    current = query(f"""SELECT count(*) AS balances, coalesce(sum(i.quantity),0) AS units,
                        count(*) FILTER (WHERE i.quantity>0 AND i.quantity<=i.threshold) AS low,
                        count(*) FILTER (WHERE i.quantity=0) AS out_of_stock
                        FROM fact_inventory i JOIN scoped_stores s ON i.store_id=s.id
-                       JOIN scoped_products p ON i.product_id=p.id WHERE s.active AND p.active""")[0]
+                       JOIN scoped_products p ON i.product_id=p.id {assignment} WHERE s.active AND {active_product}""")[0]
     # Last evidenced daily closing value of each store/product, carried forward after its
     # first movement. Calculate a chain daily total before averaging over calendar days.
     valuation = query(""", moves AS (
@@ -120,21 +123,11 @@ def metrics(target, scope, start, end, store, city, product, category, limit):
     valuation["turnover"] = (ratio(summary["cost_minor"], valuation["average_inventory_minor"] or 0)
                              if summary["cost_minor"] >= 0 else None)
     current.update(valuation)
-    exceptions = query("""SELECT s.name AS store,p.sku,p.name,i.quantity,i.threshold
+    exceptions = query(f"""SELECT s.name AS store,p.sku,p.name,i.quantity,i.threshold
                           FROM fact_inventory i JOIN scoped_stores s ON i.store_id=s.id
-                          JOIN scoped_products p ON i.product_id=p.id
-                          WHERE s.active AND p.active AND i.quantity<=i.threshold
+                          JOIN scoped_products p ON i.product_id=p.id {assignment}
+                          WHERE s.active AND {active_product} AND i.quantity<=i.threshold
                           ORDER BY i.quantity,s.id,p.id LIMIT ?""", limit)
-
-    delivery = query("""SELECT count(*) AS shipments,
-        count(*) FILTER(WHERE delivered_date<=last_day) AS completed,
-        avg(date_diff('day',shipped_date,delivered_date)) FILTER(WHERE delivered_date<=last_day) AS average_days,
-        count(*) FILTER(WHERE delivered_date<=last_day AND delivered_date<=promised_date) AS on_time,
-        count(*) FILTER(WHERE delivered_date IS NULL OR delivered_date>last_day) AS pending,
-        count(*) FILTER(WHERE (delivered_date IS NULL OR delivered_date>last_day) AND promised_date<last_day) AS delayed
-        FROM fact_shipments h JOIN scoped_stores s ON h.store_id=s.id
-        CROSS JOIN bounds WHERE shipped_date BETWEEN first_day AND last_day""")[0]
-    delivery["on_time_rate"] = ratio(delivery["on_time"], delivery["completed"])
 
     seasonal_categories = query("""SELECT date_trunc('month',business_date)::DATE AS period,
         p.category,sum(quantity) AS units FROM sales f JOIN scoped_products p ON p.id=f.product_id
@@ -144,35 +137,6 @@ def metrics(target, scope, start, end, store, city, product, category, limit):
         SELECT date_trunc('month', business_date)::DATE AS period,p.id,p.sku,p.name,sum(f.quantity) AS units
         FROM sales f JOIN ranked r ON r.product_id=f.product_id JOIN scoped_products p ON p.id=f.product_id
         GROUP BY 1,2,3,4 ORDER BY 1,3,2""", limit)
-
-    # Stable identities and purchase validity use store scope across the entire published history,
-    # even when the selected product did not appear in a customer's first order.
-    customer_cte = """, valid_orders AS (
-      SELECT DISTINCT f.order_id,f.business_date,f.customer_id FROM fact_sales f JOIN scoped_stores s ON s.id=f.store_id
-      WHERE f.kind='order.posted' AND f.customer_id IS NOT NULL
-        AND NOT EXISTS (SELECT 1 FROM fact_sales r WHERE r.order_id=f.order_id AND r.store_id=f.store_id
-                        AND r.kind='order.reversed')),
-      acquisition AS (SELECT customer_id,min(business_date) AS first_purchase FROM valid_orders GROUP BY customer_id),
-      buyers AS (
-        SELECT DISTINCT v.order_id,v.customer_id,v.business_date FROM valid_orders v JOIN sales f ON f.order_id=v.order_id
-        WHERE f.kind='order.posted')
-      """
-    acquisition = query(customer_cte + """SELECT date_trunc('month',b.business_date)::DATE AS period,
-       count(DISTINCT b.customer_id) FILTER(WHERE a.first_purchase>=greatest(first_day,date_trunc('month',b.business_date))) AS new,
-       count(DISTINCT b.customer_id) FILTER(WHERE a.first_purchase<greatest(first_day,date_trunc('month',b.business_date))) AS returning
-       FROM buyers b JOIN acquisition a USING(customer_id) CROSS JOIN bounds GROUP BY 1 ORDER BY 1""")
-    acquisition_rows = {row["period"]: row for row in acquisition}
-    acquisition = [acquisition_rows.get(row["period"], dict(period=row["period"], new=0, returning=0)) for row in monthly]
-    value = query(customer_cte + """, counts AS (SELECT customer_id,count(*) AS orders FROM buyers GROUP BY customer_id)
-      SELECT (SELECT count(*) FROM counts) AS buyers,
-        (SELECT count(*) FROM counts WHERE orders>=2) AS repeat_buyers,
-        (SELECT coalesce(sum(orders),0) FROM counts) AS purchases,
-        count(DISTINCT customer_id) AS customers_with_activity, coalesce(sum(revenue_minor),0) AS revenue_minor,
-        coalesce(sum(revenue_minor-extended_cost_minor),0) AS profit_minor
-      FROM sales WHERE customer_id IS NOT NULL""")[0]
-    value["average_value_minor"] = ratio(value["revenue_minor"], value["customers_with_activity"])
-    value["frequency"] = ratio(value["purchases"], value["buyers"])
-    value["repeat_rate"] = ratio(value["repeat_buyers"], value["buyers"])
 
     basket_cte = """, eligible AS (
         SELECT DISTINCT s.order_id FROM sales s WHERE s.kind='order.posted'
@@ -200,6 +164,7 @@ def metrics(target, scope, start, end, store, city, product, category, limit):
         row["b_confidence"] = ratio(row["frequency"], row["b_orders"])
         row["lift"] = ratio(row["frequency"] * baskets, row["a_orders"] * row["b_orders"])
 
+    delivery, acquisition, value = (None, None, None) if network else other_metrics(query, monthly)
     return dict(summary=summary, daily=daily, monthly=monthly, cities=by_city, stores=by_store,
                 products_revenue=products_revenue, products_units=products_units, categories=categories,
                 inventory=current, stock_exceptions=exceptions, delivery=delivery,
@@ -207,7 +172,48 @@ def metrics(target, scope, start, end, store, city, product, category, limit):
                 acquisition=acquisition, customer_value=value, basket_orders=baskets, pairs=pairs)
 
 
-def analytics_router(storage):
+def other_metrics(query, monthly):
+    delivery = query("""SELECT count(*) AS shipments,
+        count(*) FILTER(WHERE delivered_date<=last_day) AS completed,
+        avg(date_diff('day',shipped_date,delivered_date)) FILTER(WHERE delivered_date<=last_day) AS average_days,
+        count(*) FILTER(WHERE delivered_date<=last_day AND delivered_date<=promised_date) AS on_time,
+        count(*) FILTER(WHERE delivered_date IS NULL OR delivered_date>last_day) AS pending,
+        count(*) FILTER(WHERE (delivered_date IS NULL OR delivered_date>last_day) AND promised_date<last_day) AS delayed
+        FROM fact_shipments h JOIN scoped_stores s ON h.store_id=s.id
+        CROSS JOIN bounds WHERE shipped_date BETWEEN first_day AND last_day""")[0]
+    delivery["on_time_rate"] = ratio(delivery["on_time"], delivery["completed"])
+
+    # Scope includes the full history so earlier valid orders establish acquisition.
+    customer_cte = """, valid_orders AS (
+      SELECT DISTINCT f.order_id,f.business_date,f.customer_id FROM fact_sales f JOIN scoped_stores s ON s.id=f.store_id
+      WHERE f.kind='order.posted' AND f.customer_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM fact_sales r WHERE r.order_id=f.order_id AND r.store_id=f.store_id
+                        AND r.kind='order.reversed')),
+      acquisition AS (SELECT customer_id,min(business_date) AS first_purchase FROM valid_orders GROUP BY customer_id),
+      buyers AS (
+        SELECT DISTINCT v.order_id,v.customer_id,v.business_date FROM valid_orders v JOIN sales f ON f.order_id=v.order_id
+        WHERE f.kind='order.posted')
+      """
+    acquisition = query(customer_cte + """SELECT date_trunc('month',b.business_date)::DATE AS period,
+       count(DISTINCT b.customer_id) FILTER(WHERE a.first_purchase>=greatest(first_day,date_trunc('month',b.business_date))) AS new,
+       count(DISTINCT b.customer_id) FILTER(WHERE a.first_purchase<greatest(first_day,date_trunc('month',b.business_date))) AS returning
+       FROM buyers b JOIN acquisition a USING(customer_id) CROSS JOIN bounds GROUP BY 1 ORDER BY 1""")
+    acquisition_rows = {row["period"]: row for row in acquisition}
+    acquisition = [acquisition_rows.get(row["period"], dict(period=row["period"], new=0, returning=0)) for row in monthly]
+    value = query(customer_cte + """, counts AS (SELECT customer_id,count(*) AS orders FROM buyers GROUP BY customer_id)
+      SELECT (SELECT count(*) FROM counts) AS buyers,
+        (SELECT count(*) FROM counts WHERE orders>=2) AS repeat_buyers,
+        (SELECT coalesce(sum(orders),0) FROM counts) AS purchases,
+        count(DISTINCT customer_id) AS customers_with_activity, coalesce(sum(revenue_minor),0) AS revenue_minor,
+        coalesce(sum(revenue_minor-extended_cost_minor),0) AS profit_minor
+      FROM sales WHERE customer_id IS NOT NULL""")[0]
+    value["average_value_minor"] = ratio(value["revenue_minor"], value["customers_with_activity"])
+    value["frequency"] = ratio(value["purchases"], value["buyers"])
+    value["repeat_rate"] = ratio(value["repeat_buyers"], value["buyers"])
+    return delivery, acquisition, value
+
+
+def analytics_router(storage, *, network=False):
     router = APIRouter(prefix="/api/analytics")
 
     @router.get("")
@@ -229,16 +235,24 @@ def analytics_router(storage):
                 actor.require("analytics.read", store)
                 if not source.execute("SELECT 1 FROM stores WHERE id=?", (store,)).fetchone():
                     raise HTTPException(422, "Unknown store")
-            if product and not source.execute("SELECT 1 FROM products WHERE id=?", (product,)).fetchone():
-                raise HTTPException(422, "Unknown product")
+            if product:
+                if network and scope is not None:
+                    known = target.execute("""SELECT 1 FROM fact_catalog_assignment WHERE product_id=?
+                        AND list_contains(?::VARCHAR[],store_id) AND (? IS NULL OR store_id=?) LIMIT 1""",
+                                           [product, list(scope), store, store]).fetchone()
+                else:
+                    known = source.execute("SELECT 1 FROM products WHERE id=?", (product,)).fetchone()
+                if not known:
+                    raise HTTPException(422, "Unknown product in this scope")
             source_id, revision = source.execute("SELECT id,revision FROM analytical_source").fetchone()
-            checkpoint = target.execute("""SELECT source_id,source_revision,event_sequence,published_at
+            checkpoint = target.execute("""SELECT source_id,source_revision,event_sequence,published_at,projection_version
                                            FROM publication_checkpoint""").fetchone()
             demo = source.execute("SELECT start_date,end_date FROM analytics_demo_installation").fetchone() if scope is None else None
             response = {
                 "scope": "all" if scope is None else "assigned",
                 "freshness": {"published_at": checkpoint[3] if checkpoint and checkpoint[0] == source_id else None,
-                              "pending": not checkpoint or checkpoint[:2] != (source_id, revision),
+                              "pending": not checkpoint or checkpoint[:2] != (source_id, revision)
+                              or (network and checkpoint[4] != 2),
                               "event_sequence": checkpoint[2] if scope is None and checkpoint and checkpoint[0] == source_id else None},
                 "demo": {"start": demo[0], "end": demo[1]} if demo else None,
                 "options": {"stores": [], "products": [], "categories": []},
@@ -250,14 +264,18 @@ def analytics_router(storage):
                 target, """SELECT id,code,name,city FROM dim_store
                            WHERE ? OR list_contains(?::VARCHAR[],id) ORDER BY name,id""", [scope is None, list(scope or ())])
             if scope != ():
-                # The product catalog is shared operational master data; never expose costs here.
                 response["options"]["products"] = records(
+                    target, """SELECT id,sku,name,category FROM dim_product WHERE EXISTS (
+                        SELECT 1 FROM fact_catalog_assignment WHERE product_id=id AND list_contains(?::VARCHAR[],store_id)
+                        AND (? IS NULL OR store_id=?)) ORDER BY name,id""", [list(scope), store, store]
+                ) if network and scope is not None else records(
                     target, "SELECT id,sku,name,category FROM dim_product ORDER BY name,id", [])
                 response["options"]["categories"] = sorted({p["category"] for p in response["options"]["products"]})
             cutoff = min(end, datetime.fromisoformat(checkpoint[3]).date())
             response["coverage"] = {"start": start, "requested_end": end, "end": cutoff}
             if cutoff >= start:
-                response["report"] = metrics(target, scope, start, cutoff, store, city, product, category, limit)
+                response["report"] = metrics(target, scope, start, cutoff, store, city, product, category, limit,
+                                             network=network)
             return response
 
     return router

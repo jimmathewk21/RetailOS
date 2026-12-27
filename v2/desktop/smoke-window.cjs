@@ -13,7 +13,7 @@ function fail(err) {
   app.quit();
 }
 
-async function captureView(window, name) {
+async function captureView(window, name, sizes = [[1024, 768], [1366, 768], [1920, 1080]]) {
   const output = process.env.RETAILOS_SMOKE_SCREENSHOTS;
   const view = process.env.RETAILOS_SMOKE_CAPTURE_ONLY;
   if (!output || (view && !view.split(",").includes(name))) return;
@@ -29,7 +29,7 @@ async function captureView(window, name) {
       assert.equal(await contents.executeJavaScript("document.activeElement.textContent"), "Sign out");
       await contents.executeJavaScript("document.activeElement.blur()");
     }
-    for (const [width, height] of [[1024, 768], [1366, 768], [1920, 1080]]) {
+    for (const [width, height] of sizes) {
       await contents.debugger.sendCommand("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
       const layout = await contents.executeJavaScript("({ width: innerWidth, document: document.documentElement.scrollWidth })");
       assert.equal(layout.width, width);
@@ -151,7 +151,7 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
   window.setSize(1024, 720);
   const networkPhase = process.argv.find(argument => argument.startsWith("--network-"));
   if (networkPhase) {
-    await verifyNetworkWindow(window, networkPhase, captureView);
+    await verifyNetworkWindow(window, networkPhase, captureView, downloadTo);
     console.log("SMOKE_READY " + origin);
     window.close();
     return;

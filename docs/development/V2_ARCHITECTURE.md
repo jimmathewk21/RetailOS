@@ -39,6 +39,8 @@ The post-build npm audit reported zero findings with development dependencies om
 
 The network branch adds opt-in Master and Store runtimes with separate local database directories. Standalone remains the default. Master enrolls scoped devices over a dedicated TLS listener and publishes versioned catalogs. Bootstrapped Stores use local POS and inventory offline. Schema 11 adds catalog revisions and transactional delivery ledgers. Master reconciles accepted events into its operational database and publishes the derived warehouse. [Master–Store architecture](NETWORK_ARCHITECTURE.md)
 
+Master Network shows device contact, transaction delivery and warehouse publication separately. Owners can drill into accepted Store stock and payments. Master Overview and Analytics use the published warehouse, including Store-scoped filters and exports. Store Overview shows readiness, local synchronization progress and errors. [N3 workflows and verification](STAGE_N3.md)
+
 ```mermaid
 flowchart LR
     User[RetailOS user] --> UI[Sandboxed Electron renderer]

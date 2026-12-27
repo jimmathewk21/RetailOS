@@ -86,6 +86,7 @@ function Workspace() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [page, setPage] = useState("Overview");
+  const [analyticsStore, setAnalyticsStore] = useState("");
   const [collapsed, setCollapsed] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [demo, setDemo] = useState("");
@@ -135,6 +136,7 @@ function Workspace() {
   const permission = (name: string) => owner || user.permissions.includes(name);
   const role = user.roles.map(role => roleName[role] || role).join(", ");
   function navigate(name: string) {
+    if (name === "Analytics") setAnalyticsStore("");
     setPage(name);
     window.scrollTo(0, 0);
   }
@@ -164,7 +166,7 @@ function Workspace() {
         <span className="brand-mark" aria-hidden="true">R</span><span className="brand">RetailOS</span>
         {sandbox && <span className="stock-badge stock-low">Synthetic sandbox</span>}
         {distributed && <span className="stock-badge stock-in">{runtimeLabel} runtime</span>}
-        <span className="header-page">{!distributed && page === "Overview" && permission("analytics.read") ? "Executive dashboard" : page}</span>
+        <span className="header-page">{!isStore && page === "Overview" && permission("analytics.read") ? "Executive dashboard" : page}</span>
       </div>
       <div className="header-account"><span><strong>{user.username}</strong><small>{role}</small></span>
         <button className="button-secondary" disabled={leaving} onClick={logout}>Sign out</button></div>
@@ -182,10 +184,19 @@ function Workspace() {
       </aside>
       <section className="content">
         {error && <p role="alert">{error}</p>}
-        {distributed && (page === "Overview" || page === "Network") ? <>
-          {owner ? isMaster ? <MasterNetwork manageStores={() => navigate("Stores")} /> : <StoreNetwork refreshIdentity={refresh} />
-            : <article><h1>{runtimeLabel} workspace</h1><p>Network enrollment and configuration are managed by the local owner.</p></article>}
+        {isStore && (page === "Overview" || page === "Network") ? <>
+          <StoreNetwork owner={owner} canSync={permission("retail.write")} refreshIdentity={refresh} />
           {page === "Overview" && <Status />}
+        </> : isMaster && page === "Network" && owner
+          ? <MasterNetwork manageStores={() => navigate("Stores")} openReport={store => {
+            setAnalyticsStore(store);
+            setPage("Analytics");
+            window.scrollTo(0, 0);
+          }} />
+        : isMaster && page === "Overview" ? <>
+          {permission("analytics.read") ? <Dashboard analytics decisions={false} navigate={navigate} network />
+            : <article><h1>Master workspace</h1><p>Your account has no reporting access.</p></article>}
+          <Status />
         </> : page === "Overview" ? <><Dashboard analytics={permission("analytics.read")} decisions={!sandbox && permission("decisions.read")}
           navigate={navigate} dates={dates} /><Status />
           {owner && <article><h2>Demonstration data</h2>
@@ -199,10 +210,11 @@ function Workspace() {
         </> : page === "Products" || page === "Stores" || page === "Customers"
           ? <Catalog key={page} kind={page} owner={owner} />
           : page === "Inventory" ? <DataState load={stores}>{items => <Inventory stores={items} writable={permission("inventory.write")} network={isStore} />}</DataState>
-          : page === "Orders" ? <DataState load={stores}>{items => <Orders stores={items} sandbox={sandbox} userId={user.id}
+          : page === "Orders" ? <DataState load={stores}>{items => <Orders stores={items} sandbox={sandbox} network={isStore} userId={user.id}
             canPost={permission("retail.write")} canReverse={permission("orders.reverse")} />}</DataState>
           : page === "Data Hub" && owner ? <DataHub sandbox={sandbox} />
-          : page === "Analytics" && permission("analytics.read") ? <Analytics owner={owner} dates={dates} />
+          : page === "Analytics" && permission("analytics.read") ? <Analytics key={analyticsStore} owner={owner} dates={dates}
+            network={isMaster} initialStore={analyticsStore} />
           : page === "AI" && permission("ai.read") ? <Predictive owner={owner} />
           : page === "Decision Centre" && permission("decisions.read")
             ? <Decisions owner={owner} manager={permission("decisions.manage")} />

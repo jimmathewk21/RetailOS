@@ -115,7 +115,7 @@ async function verifyNetworkDesktop() {
         socket.once("error", reject);
       }));
     } finally { socket.destroy(); }
-    console.log("Network desktop acceptance passed four launches, including TLS enrollment, restart, revocation and listener shutdown.");
+    console.log("Network desktop acceptance passed four launches, including TLS enrollment, catalog bootstrap, checkout, scoped reporting and CSV, restart, revocation and listener shutdown.");
   } finally {
     for (const child of processes) child.kill();
     await Promise.allSettled(processes.map(child => child.result));
