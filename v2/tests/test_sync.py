@@ -8,6 +8,7 @@ import tempfile
 import time
 import unittest
 from contextlib import ExitStack, closing
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -15,7 +16,7 @@ import test_network
 from backend.device_vault import Vault
 from backend.network_api import PREFIX
 from backend.storage import Storage
-from backend.sync_contract import payload_digest
+from backend.sync_contract import payload_digest, stable_id
 from test_accounts import Client, PASSWORD
 from test_foundation import running
 
@@ -107,6 +108,62 @@ class SynchronizationTests(unittest.TestCase):
     def report(self, master, store=None):
         self.call(master, "/data/warehouse/publish", "POST")
         return self.call(master, "/analytics" + ("?store=" + store if store else ""))["report"]["summary"]
+
+    def test_master_predictive_uses_accepted_history(self):
+        with self.runtime("Master", self.master_settings) as port:
+            master = self.owner(port)
+            shop, foreign = [self.call(master, "/stores", "POST", {"name": code, "code": code}, 201)["id"]
+                             for code in ("FORECAST", "OTHER")]
+            product = self.call(master, "/products", "POST", {"sku": "FORECAST", "name": "Fixture tea",
+                                "category": "Tea", "price_minor": 1000, "cost_minor": 600}, 201)["id"]
+            self.call(master, f"/network/stores/{shop}/catalog", "PUT", {
+                "items": [{"product_id": product, "opening": 500, "threshold": 5}],
+            })
+            code = self.call(master, f"/network/stores/{shop}/enrollments", "POST", expected=201)["code"]
+            token = secrets.token_urlsafe(32)
+            status, scope = self.remote(PREFIX + "/enroll", "POST", {
+                "enrollment_code": code, "device_key": token, "runtime_id": uuid4().hex,
+            })
+            self.assertEqual(status, 201)
+            start = datetime.now(timezone.utc).date() - timedelta(days=145)
+
+            def envelope(seq, kind, day, payload, identifier=None):
+                return {"protocol_version": 1, "schema_version": 1, "store_id": shop,
+                        "device_id": scope["device_id"], "organization_id": scope["organization_id"],
+                        "event_type": kind, "catalog_revision": 1, "device_sequence": seq,
+                        "event_id": identifier or uuid4().hex, "transaction_id": identifier or uuid4().hex,
+                        "occurred_at": day.isoformat() + " 12:00:00", "payload": payload,
+                        "payload_sha256": payload_digest(payload)}
+
+            events = [envelope(1, "catalog.applied", start, {}, stable_id("catalog", shop, 1))]
+            for day in range(1, 145):
+                quantity = 1 + day % 3
+                events.append(envelope(day + 1, "order.posted", start + timedelta(days=day), {
+                    "items": [{"product_id": product, "quantity": quantity, "price_minor": 1000, "cost_minor": 600}],
+                    "payment": {"method": "cash", "tendered_minor": quantity * 1000},
+                    "total_minor": quantity * 1000,
+                }))
+            for offset in range(0, len(events), 8):
+                status, report = self.deliver(token, *events[offset:offset + 8])
+                self.assertEqual(status, 200)
+                self.assertIsNone(report["blocked"])
+            facts = self.facts()
+            self.call(master, "/data/warehouse/publish", "POST")
+            self.call(master, "/predictive/train", "POST", {}, 202)
+            report = self.await_value(lambda: self.call(master, "/predictive"),
+                                      lambda row: row["latest"]["state"] != "running")
+            self.assertEqual(report["latest"]["state"], "ready")
+            series = report["series"][0]
+            self.assertEqual((series["store_id"], series["usable_days"], series["synthetic"]), (shop, 144, False))
+            self.assertEqual([len(series["forecasts"][str(days)]["daily"]) for days in (7, 14, 30)], [7, 14, 30])
+            self.assertEqual(facts, self.facts())
+            self.call(master, "/users", "POST", {"username": "ml-reader", "password": PASSWORD,
+                                                 "role": "analyst", "store_ids": [foreign]}, 201)
+            reader = self.login(port, "ml-reader")
+            self.assertEqual(self.call(reader, "/predictive")["series"], [])
+            self.call(reader, "/predictive?store=" + shop, expected=403)
+            self.call(reader, "/predictive/train", "POST", {}, expected=403)
+            self.assertEqual(self.remote("/api/predictive", token=token)[0], 404)
 
     def test_bootstrap_offline_delivery_restart_and_reconciliation(self):
         master_process, a_process, b_process = ExitStack(), ExitStack(), ExitStack()

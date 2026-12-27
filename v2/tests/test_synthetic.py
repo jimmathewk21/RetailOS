@@ -11,6 +11,8 @@ from unittest.mock import patch
 from pydantic import ValidationError
 
 from backend.storage import Storage
+from backend.predictive import Training, train_pair
+from backend.predictive_features import load_snapshot
 from backend.synthetic import Simulation
 from backend.synthetic_jobs import Start, SyntheticJobs
 from backend.synthetic_workspace import MARKER, Workspace, read_json, safe_path
@@ -224,3 +226,19 @@ class SyntheticTests(unittest.TestCase):
             directory = workspace.root / workspace.state()["current"]
             self.assertEqual(read_json(directory / MARKER)["run_id"], result["run_id"])
             print("SYNTHETIC_BENCHMARK " + json.dumps(result), flush=True)
+            fixture = Storage(directory)
+            fixture.open()
+            try:
+                with fixture.analytical_read() as target, fixture.read() as source:
+                    snapshot = load_snapshot(target, source, synthetic_end=config["end"])
+                started = time.perf_counter()
+                artifacts = [train_pair(pair, Training())[0] for pair in snapshot["pairs"]]
+                elapsed = time.perf_counter() - started
+                self.assertTrue(all(row["synthetic"] and row["data_end"] == config["end"] for row in artifacts))
+                self.assertTrue(any("daily" in row["forecasts"]["7"] for row in artifacts))
+                evaluated = next((row["forecasts"]["7"] for row in artifacts
+                                  if row["forecasts"]["7"]["state"] == "evaluated"), None)
+                print("SYNTHETIC_ML", config["end"], len(artifacts), round(elapsed, 3),
+                      evaluated["holdout"] if evaluated else "limited-history baseline only", flush=True)
+            finally:
+                fixture.close()

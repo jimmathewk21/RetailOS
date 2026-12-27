@@ -267,6 +267,7 @@ export function StoreNetwork({ owner, canSync, refreshIdentity }: {
           <p className={ready ? undefined : "bi-notice"}>{ready
             ? "Catalog and stock ready. Checkout and inventory work offline."
             : "Catalog and stock setup pending. Your Master must publish a catalog before checkout."}</p>
+          <p>Store model training is available from the Master workspace.</p>
           <Metrics items={[["Catalog revision", current.sync.catalog_revision || "Awaiting catalog"],
             ["Pending events", count(current.sync.pending)], ["Acknowledged events", count(current.sync.acknowledged)]]} />
           <dl className="network-facts">

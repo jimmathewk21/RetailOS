@@ -1,9 +1,14 @@
 import math
+from itertools import groupby
+from random import Random
 from statistics import mean, median, pstdev
 
 
 HORIZONS = (7, 14, 30)
-METHODS = ("seasonal_naive", "moving_average", "lag_ridge")
+METHODS = ("seasonal_naive", "moving_average", "historical_average", "lag_ridge", "small_forest")
+FOREST_SEED = 173
+FOREST_TREES = 5
+FOREST_DEPTH = 3
 
 
 def known(values):
@@ -42,7 +47,7 @@ def lag_features(values, weekday):
             values[-7] if values[-7] is not None else avg, avg, math.sin(angle), math.cos(angle)]
 
 
-def ridge_fit(history):
+def lag_samples(history):
     demand = [day.demand for day in history]
     samples = []
     for index, day in enumerate(history):
@@ -50,6 +55,47 @@ def ridge_fit(history):
             features = lag_features(demand[max(0, index - 7):index], day.date.weekday())
             if features:
                 samples.append((features, day.demand))
+    return samples
+
+
+def forest_fit(samples):
+    if len(samples) < 35:
+        return None
+    rng = Random(FOREST_SEED)
+
+    def grow(rows, depth):
+        average = mean(row[1] for row in rows)
+        if depth == 0 or len(rows) < 12:
+            return average
+        best = 0, None
+        total = sum(row[1] for row in rows)
+        for column in rng.sample(range(1, len(rows[0][0])), 3):
+            ordered = sorted(rows, key=lambda row: row[0][column])
+            left = 0
+            for index, (features, target) in enumerate(ordered[:-1], 1):
+                left += target
+                if index < 6 or len(rows) - index < 6 or features[column] == ordered[index][0][column]:
+                    continue
+                right = total - left
+                gain = left ** 2 / index + right ** 2 / (len(rows) - index) - total ** 2 / len(rows)
+                if gain > best[0] + 1e-9:
+                    best = gain, (column, features[column], ordered[:index], ordered[index:])
+        if best[1] is None:
+            return average
+        column, boundary, left, right = best[1]
+        return column, boundary, grow(left, depth - 1), grow(right, depth - 1)
+
+    return [grow(rng.choices(samples, k=len(samples)), FOREST_DEPTH) for _ in range(FOREST_TREES)]
+
+
+def tree_value(tree, features):
+    while isinstance(tree, tuple):
+        column, threshold, left, right = tree
+        tree = left if features[column] <= threshold else right
+    return tree
+
+
+def ridge_fit(samples):
     if len(samples) < 20:
         return None
     size = len(samples[0][0])
@@ -79,23 +125,29 @@ def forecast(method, history, horizon):
     if len(recent) < 14:
         return None, None
     baseline = mean(known(values[-14:]) or recent)
-    coefficients = ridge_fit(history) if method == "lag_ridge" else None
-    if method == "lag_ridge" and (not coefficients or not lag_features(values, 0)):
+    fitted = (ridge_fit(lag_samples(history)) if method == "lag_ridge"
+              else forest_fit(lag_samples(history)) if method == "small_forest" else None)
+    if method in ("lag_ridge", "small_forest") and (not fitted or not lag_features(values, 0)):
         return None, None
+    historical = mean(known(values))
     limit = max(1, max(recent) * 2)
     result = []
     for step in range(horizon):
         if method == "moving_average":
             value = baseline
+        elif method == "historical_average":
+            value = historical
         elif method == "seasonal_naive":
             value = values[-7] if values[-7] is not None else baseline
         else:
             weekday = (history[-1].date.weekday() + step + 1) % 7
             features = lag_features(values, weekday)
-            value = min(limit, max(0, sum(x * b for x, b in zip(features, coefficients)))) if features else baseline
+            value = (mean(tree_value(tree, features) for tree in fitted) if method == "small_forest"
+                     else sum(x * b for x, b in zip(features, fitted))) if features else baseline
+            value = min(limit, max(0, value))
         result.append(round(value, 4))
         values.append(value)
-    return result, coefficients
+    return result, fitted if method == "lag_ridge" else None
 
 
 def evaluate_forecast(days, horizon, origins):
@@ -134,9 +186,14 @@ def train_forecast(days, horizon):
     predicted, coefficients = forecast(selected, days, horizon)
     if predicted is None:
         return {"state": "unavailable", "reason": "Fewer than 14 usable recent days or insufficient model inputs"}
+    def compared_days(origins):
+        return [days[origins[0]].date.isoformat(), days[origins[-1] + horizon - 1].date.isoformat()] if origins else []
     return {
         "state": "evaluated" if eligible else "fallback", "method": selected,
         "validation": compared, "holdout": heldout, "daily": predicted, "coefficients": coefficients,
+        "validation_dates": compared_days(validation) if compared else [],
+        "holdout_dates": compared_days(test) if heldout else [],
+        "selection_mae": compared[selected]["mae"] if eligible else None,
     }
 
 
@@ -210,12 +267,22 @@ def train_risk(days, stock, projected):
                 gradient[i] += factor * v
         for i in range(len(weights)):
             weights[i] -= .15 * (gradient[i] / len(train) + (.02 * weights[i] if i else 0))
-    predictions = [score(model, row[1]) >= .5 for row in test]
+    scores = [score(model, row[1]) for row in test]
+    predictions = [value >= .5 for value in scores]
     tp = sum(p and y for p, y in zip(predictions, test_labels))
     fp = sum(p and not y for p, y in zip(predictions, test_labels))
     fn = sum(not p and y for p, y in zip(predictions, test_labels))
     tn = len(test) - tp - fp - fn
+    ranked = sorted(zip(scores, test_labels), reverse=True)
+    seen = hits = 0
+    average_precision = 0.0
+    for _, group in groupby(ranked, key=lambda row: row[0]):
+        labels = [label for _, label in group]
+        seen += len(labels)
+        hits += sum(labels)
+        average_precision += sum(labels) * hits / seen
     info["holdout"].update({"tp": tp, "fp": fp, "fn": fn, "tn": tn,
+                           "average_precision": round(average_precision / sum(test_labels), 4),
                            "precision": round(tp / (tp + fp), 4) if tp + fp else None,
                            "recall": round(tp / (tp + fn), 4),
                            "f1": round(2 * tp / (2 * tp + fp + fn), 4),

@@ -66,7 +66,8 @@ def create_app(settings: Settings, workspace=None):
     store = StoreClient(storage) if settings.mode == "store" else None
     store_sync = StoreSync(storage, store) if store else None
     warehouse = Warehouse(storage, network=master is not None)
-    trainer = Trainer(storage)
+    dates = {key: workspace.marker["config"][key] for key in ("start", "end")} if sandbox else None
+    trainer = Trainer(storage, network=master is not None, synthetic_end=dates["end"] if dates else None)
     automation = DecisionAutomation(storage)
     recovery = Recovery(storage)
     synthetic = SyntheticJobs(workspace)
@@ -99,6 +100,7 @@ def create_app(settings: Settings, workspace=None):
                     listener.start()
                     await listener.ready()
                 if master:
+                    trainer.initialize()
                     tasks.append(asyncio.create_task(warehouse.refresh_loop(stopped)))
                 if store_sync:
                     tasks.append(asyncio.create_task(store_sync.loop(stopped)))
@@ -107,8 +109,9 @@ def create_app(settings: Settings, workspace=None):
             finally:
                 stopped.set()
                 await asyncio.gather(*tasks)
-                if standalone:
+                if standalone or master:
                     await asyncio.to_thread(trainer.close)
+                if standalone:
                     await asyncio.to_thread(synthetic.close)
                 if listener:
                     await asyncio.to_thread(listener.close)
@@ -120,11 +123,11 @@ def create_app(settings: Settings, workspace=None):
                   openapi_url=None)
     app.state.storage = storage
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1"])
-    dates = {key: workspace.marker["config"][key] for key in ("start", "end")} if sandbox else None
     app.include_router(accounts_router(storage, workspace.mode, dates, settings.mode))
     if master:
         for router in (master_admin(storage, master, listener, warehouse), catalog_router(storage, mode="master"),
-                       warehouse_router(storage, warehouse), analytics_router(storage, network=True)):
+                       warehouse_router(storage, warehouse), analytics_router(storage, network=True),
+                       predictive_router(storage, trainer)):
             app.include_router(router)
     elif store:
         for router in (store_admin(storage, store, store_sync), catalog_router(storage, mode="store"),

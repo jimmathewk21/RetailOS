@@ -163,6 +163,8 @@ Verification reconciled ₹32.30 net revenue, ₹13.00 cost, ₹19.30 gross prof
 
 ## Predictive intelligence
 
+Stage M compares a bounded random forest and lagged ridge with three baselines using chronological rolling origins. Master trains against reconciled Store facts. Store runtimes have no model training endpoint. [Stage M methods and results](STAGE_M.md)
+
 Open **AI** as owner, manager or analyst. Managers and analysts see only assigned-store artifacts. Owners alone can seed, publish or train. To demonstrate the full workflow, use a disposable data directory, choose **Load predictive demo**, **Publish predictive source**, then **Train models**. The repeat-safe demo simulates 175 days of retail activity for each of two store-product series through the existing order and inventory services. Simulated latent demand varies by calendar and has occasional spikes. A sale is limited by available stock, and future stockout labels come from the realized movement ledger. The synthetic fixture establishes no real-world accuracy.
 
 Stage F is accepted for the demonstration release. Its evaluation is confined to the documented synthetic data and observed availability; it does not establish real-world forecast or stockout accuracy.

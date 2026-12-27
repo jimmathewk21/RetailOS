@@ -176,7 +176,8 @@ function Workspace() {
         <nav id="workspace-navigation" aria-label="Workspace">{(distributed
           ? ["Overview", ...(owner ? ["Network", ...(isMaster ? ["Stores", "Products"] : []), "Users"] : []),
           ...(isStore && identity?.store_ready && (permission("retail.read") || permission("analytics.read")) ? ["Inventory", "Orders"] : []),
-          ...(isMaster && permission("analytics.read") ? ["Analytics"] : []), "Account"]
+          ...(isMaster && permission("analytics.read") ? ["Analytics"] : []),
+          ...(isMaster && permission("ai.read") ? ["AI"] : []), "Account"]
           : ["Overview", "Products", "Stores", ...(permission("retail.read") ? ["Customers"] : []),
           "Inventory", "Orders", ...(owner ? ["Data Hub"] : []), ...(permission("analytics.read") ? ["Analytics"] : []),
           ...(permission("ai.read") ? ["AI"] : []), ...(!sandbox && permission("decisions.read") ? ["Decision Centre"] : []),
@@ -215,7 +216,7 @@ function Workspace() {
           : page === "Data Hub" && owner ? <DataHub sandbox={sandbox} />
           : page === "Analytics" && permission("analytics.read") ? <Analytics key={analyticsStore} owner={owner} dates={dates}
             network={isMaster} initialStore={analyticsStore} />
-          : page === "AI" && permission("ai.read") ? <Predictive owner={owner} />
+          : page === "AI" && permission("ai.read") ? <Predictive owner={owner} network={isMaster} />
           : page === "Decision Centre" && permission("decisions.read")
             ? <Decisions owner={owner} manager={permission("decisions.manage")} />
           : page === "Backups" && owner ? <Backups />
