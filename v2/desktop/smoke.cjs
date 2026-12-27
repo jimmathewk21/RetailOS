@@ -5,10 +5,11 @@ const path = require("node:path");
 const { runElectron } = require("./run.cjs");
 const assert = require("node:assert/strict");
 const { randomBytes } = require("node:crypto");
+const { verifyNetworkDesktop } = require("./network-smoke.cjs");
 
 async function verify(dir, password, phase) {
   const child = runElectron([path.join(__dirname, "smoke-window.cjs"), phase], {
-    env: { ...process.env, RETAILOS_DATA_DIR: dir, RETAILOS_PORT: "0", RETAILOS_SMOKE_PASSWORD: password,
+    env: { ...process.env, RETAILOS_MODE: "standalone", RETAILOS_DATA_DIR: dir, RETAILOS_PORT: "0", RETAILOS_SMOKE_PASSWORD: password,
       RETAILOS_SMOKE_SANDBOX_PASSWORD: "Synthetic-" + password },
     stdio: ["ignore", "pipe", "inherit"], windowsHide: true,
   });
@@ -41,6 +42,10 @@ async function verifyLaunches(phases, message) {
 }
 
 async function main() {
+  if (process.argv.includes("--network-only")) {
+    await verifyNetworkDesktop();
+    return;
+  }
   if (!process.argv.includes("--synthetic-only")) {
     await verifyLaunches(["--retail-setup", "--retail-restart", "--restore-restart"],
       "Desktop acceptance verified sales, CSV validation, role scope, analytics, AI, procurement and backup/restore. All three listeners released.");

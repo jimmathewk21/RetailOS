@@ -8,6 +8,7 @@ export type User = { id: string; username: string; roles: Role[]; store_ids: str
 export type ReportingDates = { start: string; end: string };
 export type Identity = {
   enrollment_required: boolean; workspace: "live" | "synthetic"; workspace_dates: ReportingDates | null;
+  runtime: "standalone" | "master" | "store";
   user: (Omit<User, "enabled"> & { permissions: string[] }) | null;
 };
 

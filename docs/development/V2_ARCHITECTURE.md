@@ -37,6 +37,8 @@ The post-build npm audit reported zero findings with development dependencies om
 
 ## Runtime and ownership
 
+The N1 branch introduces opt-in Master and Store runtimes with separate local database directories. Standalone remains the default. N1 delivers scoped enrollment over a dedicated TLS listener and keeps distributed business writes gated pending N2. [Master–Store architecture](NETWORK_ARCHITECTURE.md)
+
 ```mermaid
 flowchart LR
     User[RetailOS user] --> UI[Sandboxed Electron renderer]

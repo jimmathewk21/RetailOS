@@ -4,6 +4,7 @@ const path = require("node:path");
 const assert = require("node:assert/strict");
 const { launch } = require("./workspace.cjs");
 const { verifySynthetic } = require("./synthetic-smoke.cjs");
+const { verifyNetworkWindow } = require("./network-window.cjs");
 
 app.setPath("userData", path.join(process.env.RETAILOS_DATA_DIR, "profile"));
 function fail(err) {
@@ -15,7 +16,7 @@ function fail(err) {
 async function captureView(window, name) {
   const output = process.env.RETAILOS_SMOKE_SCREENSHOTS;
   const view = process.env.RETAILOS_SMOKE_CAPTURE_ONLY;
-  if (!output || (view && view !== name)) return;
+  if (!output || (view && !view.split(",").includes(name))) return;
   const contents = window.webContents;
   window.showInactive();
   mkdirSync(output, { recursive: true });
@@ -148,6 +149,13 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
   const contents = window.webContents;
   contents.backgroundThrottling = false;
   window.setSize(1024, 720);
+  const networkPhase = process.argv.find(argument => argument.startsWith("--network-"));
+  if (networkPhase) {
+    await verifyNetworkWindow(window, networkPhase, captureView);
+    console.log("SMOKE_READY " + origin);
+    window.close();
+    return;
+  }
   const syntheticPhase = process.argv.find(argument => argument.startsWith("--synthetic-"));
   if (syntheticPhase) {
     await verifySynthetic(window, syntheticPhase, captureView);
@@ -614,7 +622,7 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
       throw Error("Restore did not schedule: " + document.body.innerText.slice(-300));
     })()`);
   } else {
-    assert.match(result.text, /SQLite · schema 9/);
+    assert.match(result.text, /SQLite · schema 10/);
     assert.match(result.text, /DuckDB · connected/);
     assert.ok(result.cookieHidden);
     assert.ok(result.staffLimited);

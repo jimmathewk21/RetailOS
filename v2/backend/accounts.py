@@ -77,11 +77,23 @@ def set_access(db, user_id, data):
     db.executemany("INSERT INTO user_stores VALUES (?, ?)", ((user_id, store) for store in stores))
 
 
-def accounts_router(storage, workspace_mode="live", workspace_dates=None):
+def accounts_router(storage, workspace_mode="live", workspace_dates=None, runtime_mode="standalone"):
     router = APIRouter(prefix="/api")
     limit = AttemptLimit()
     recovery_limit = AttemptLimit(maximum=5)
     dummy_hash = hash_password(secrets.token_urlsafe(32))
+
+    def assigned_store(db):
+        row = db.execute("SELECT store_id FROM network_assignment").fetchone()
+        return row[0] if row else None
+
+    def set_local_access(db, user_id, data):
+        if runtime_mode == "store":
+            assigned = assigned_store(db)
+            expected = set() if data.role == "owner" else {assigned}
+            if assigned is None or set(data.store_ids) != expected:
+                raise HTTPException(403, "Local users must be scoped to the enrolled Store")
+        set_access(db, user_id, data)
 
     @router.get("/auth/state")
     def state(request: Request):
@@ -93,7 +105,7 @@ def accounts_router(storage, workspace_mode="live", workspace_dates=None):
                     raise
                 user = None
             return {"enrollment_required": not enrolled(db), "user": user, "workspace": workspace_mode,
-                    "workspace_dates": workspace_dates if user else None}
+                    "workspace_dates": workspace_dates if user else None, "runtime": runtime_mode}
 
     @router.post("/auth/enroll", status_code=201)
     def enroll(data: NewAccount, response: Response):
@@ -233,7 +245,7 @@ def accounts_router(storage, workspace_mode="live", workspace_dates=None):
             if db.execute("SELECT 1 FROM users WHERE username = ?", (data.username,)).fetchone():
                 raise HTTPException(409, "This username is already in use")
             user_id = add_user(db, data.username, encoded)
-            set_access(db, user_id, data)
+            set_local_access(db, user_id, data)
             audit(db, "user.created", actor.id, user_id)
         return {"id": user_id}
 
@@ -245,7 +257,7 @@ def accounts_router(storage, workspace_mode="live", workspace_dates=None):
             if not db.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone():
                 raise HTTPException(404, "User not found")
             db.execute("UPDATE users SET enabled = ? WHERE id = ?", (data.enabled, user_id))
-            set_access(db, user_id, data)
+            set_local_access(db, user_id, data)
             if not db.execute("""SELECT 1 FROM users u JOIN user_roles r ON r.user_id = u.id
                                   WHERE u.enabled = 1 AND r.role_id = 'owner'""").fetchone():
                 raise HTTPException(409, "Keep at least one active owner")
@@ -261,6 +273,8 @@ def accounts_router(storage, workspace_mode="live", workspace_dates=None):
         with storage.read() as db:
             actor = principal(db, request)
             scope = actor.store_scope("analytics.read" if "analyst" in actor.roles else "retail.read")
+            if runtime_mode == "store" and assigned_store(db) is None:
+                return []
             if scope is None:
                 rows = db.execute("SELECT id, code, name, city, region, active FROM stores ORDER BY code")
             else:
@@ -274,6 +288,8 @@ def accounts_router(storage, workspace_mode="live", workspace_dates=None):
         with storage.read() as db:
             actor = principal(db, request)
             actor.require("analytics.read" if "analyst" in actor.roles else "retail.read", store_id)
+            if runtime_mode == "store" and store_id != assigned_store(db):
+                raise HTTPException(403, "This runtime only serves its enrolled Store")
             row = db.execute("SELECT id, code, name, city, region, active FROM stores WHERE id = ?", (store_id,)).fetchone()
             if row is None:
                 raise HTTPException(404, "Store not found")
@@ -284,6 +300,8 @@ def accounts_router(storage, workspace_mode="live", workspace_dates=None):
         with storage.transaction() as db:
             actor = principal(db, request)
             actor.require("stores.manage")
+            if runtime_mode == "store":
+                raise HTTPException(403, "Store registration is managed by the Master")
             store_id = uuid4().hex
             try:
                 db.execute("INSERT INTO stores(id, code, name, city, region, active) VALUES (?, ?, ?, ?, ?, ?)",
@@ -298,6 +316,8 @@ def accounts_router(storage, workspace_mode="live", workspace_dates=None):
         with storage.transaction() as db:
             actor = principal(db, request)
             actor.require("stores.manage")
+            if runtime_mode == "store":
+                raise HTTPException(403, "Store configuration is managed by the Master")
             try:
                 changed = db.execute("UPDATE stores SET code=?, name=?, city=?, region=?, active=? WHERE id=?",
                                      (data.code, data.name, data.city, data.region, data.active, store_id)).rowcount

@@ -12,10 +12,12 @@ import { Orders } from "./sales";
 import { Inventory } from "./stock";
 import { Backups } from "./backups";
 import { Dashboard } from "./dashboard";
+import { MasterNetwork, StoreNetwork } from "./network";
 import { DataState, useData } from "./retail-shared";
 import "./workspace.css";
 
 const icons: Record<string, string> = {
+  Network: "M12 3h4v4h-4z M4 16h4v4H4z M16 16h4v4h-4z M14 7v4H6v5 M14 11h4v5",
   Overview: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   Products: "M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4 M12 11v10",
   Stores: "M4 10v11h16V10 M2 10l3-7h14l3 7z M9 21v-7h6v7",
@@ -104,6 +106,10 @@ function Workspace() {
   }, [refresh]);
   const user = identity?.user;
   const sandbox = identity?.workspace === "synthetic";
+  const runtime = identity?.runtime;
+  const isMaster = runtime === "master";
+  const distributed = isMaster || runtime === "store";
+  const runtimeLabel = isMaster ? "Master" : "Store";
   const dates = identity?.workspace_dates ?? undefined;
   const stores = useData<Store[]>(user && (page === "Orders" || page === "Inventory") ? "/stores" : null);
   useEffect(() => {
@@ -115,7 +121,8 @@ function Workspace() {
 
   if (!user) return <main className="signin-shell">
     <div className="signin-scene"><div className="signin-brand"><span className="brand-mark" aria-hidden="true">R</span>
-      <span className="brand">RetailOS</span>{sandbox && <span className="stock-badge stock-low">Synthetic sandbox</span>}</div>
+      <span className="brand">RetailOS</span>{sandbox && <span className="stock-badge stock-low">Synthetic sandbox</span>}
+      {distributed && <span className="stock-badge stock-in">{runtimeLabel} runtime</span>}</div>
       <p>{sandbox ? "Fictional retail data" : "Retail management workspace"}</p></div>
     {error ? <section className="login"><article><p role="alert">{error}</p>
       <button onClick={refresh}>Try again</button></article></section>
@@ -155,21 +162,28 @@ function Workspace() {
         aria-expanded={!collapsed}><Icon name="Menu" /></button>
         <span className="brand-mark" aria-hidden="true">R</span><span className="brand">RetailOS</span>
         {sandbox && <span className="stock-badge stock-low">Synthetic sandbox</span>}
-        <span className="header-page">{page === "Overview" && permission("analytics.read") ? "Executive dashboard" : page}</span>
+        {distributed && <span className="stock-badge stock-in">{runtimeLabel} runtime</span>}
+        <span className="header-page">{!distributed && page === "Overview" && permission("analytics.read") ? "Executive dashboard" : page}</span>
       </div>
       <div className="header-account"><span><strong>{user.username}</strong><small>{role}</small></span>
         <button className="button-secondary" disabled={leaving} onClick={logout}>Sign out</button></div>
     </header>
     <div className={collapsed ? "shell shell-collapsed" : "shell"}>
       <aside>
-        <nav id="workspace-navigation" aria-label="Workspace">{["Overview", "Products", "Stores", ...(permission("retail.read") ? ["Customers"] : []),
+        <nav id="workspace-navigation" aria-label="Workspace">{(distributed
+          ? ["Overview", ...(owner ? ["Network", ...(isMaster ? ["Stores"] : []), "Users"] : []), "Account"]
+          : ["Overview", "Products", "Stores", ...(permission("retail.read") ? ["Customers"] : []),
           "Inventory", "Orders", ...(owner ? ["Data Hub"] : []), ...(permission("analytics.read") ? ["Analytics"] : []),
           ...(permission("ai.read") ? ["AI"] : []), ...(!sandbox && permission("decisions.read") ? ["Decision Centre"] : []),
-          "Account", ...(owner ? sandbox ? ["Users"] : ["Users", "Backups"] : [])].map(item)}</nav>
+          "Account", ...(owner ? sandbox ? ["Users"] : ["Users", "Backups"] : [])]).map(item)}</nav>
       </aside>
       <section className="content">
         {error && <p role="alert">{error}</p>}
-        {page === "Overview" ? <><Dashboard analytics={permission("analytics.read")} decisions={!sandbox && permission("decisions.read")}
+        {distributed && (page === "Overview" || page === "Network") ? <>
+          {owner ? isMaster ? <MasterNetwork manageStores={() => navigate("Stores")} /> : <StoreNetwork />
+            : <article><h1>{runtimeLabel} workspace</h1><p>Network enrollment and configuration are managed by the local owner.</p></article>}
+          {page === "Overview" && <Status />}
+        </> : page === "Overview" ? <><Dashboard analytics={permission("analytics.read")} decisions={!sandbox && permission("decisions.read")}
           navigate={navigate} dates={dates} /><Status />
           {owner && <article><h2>Demonstration data</h2>
             <p>Add a synthetic store, three products, one customer and opening stock to this workspace.</p>

@@ -10,6 +10,7 @@ from .data_schema import DATA_MIGRATION
 from .retail_schema import RETAIL_MIGRATION
 from .predictive_schema import PREDICTIVE_MIGRATION
 from .decision_schema import DECISION_MIGRATION
+from .network_schema import NETWORK_MIGRATION
 
 
 # Each entry is an immutable, ordered migration, applied in one transaction.
@@ -83,6 +84,7 @@ MIGRATIONS = (
            ) STRICT""",
         "CREATE INDEX order_history_by_payment ON order_payments(method,order_id)",
     ),
+    NETWORK_MIGRATION,
 )
 
 
@@ -129,7 +131,7 @@ class Storage:
             db.execute("BEGIN")
             yield db
 
-    def open(self):
+    def open(self, initialize=None):
         self.directory.mkdir(parents=True, exist_ok=True)
         # The persistent writer handle also excludes a second backend process.
         with self._lock:
@@ -139,6 +141,8 @@ class Storage:
                 db.execute("PRAGMA journal_mode = WAL")
             with self.transaction() as db:
                 migrate(db)
+                if initialize:
+                    initialize(db)
             self.check()
         except BaseException:
             self.close()

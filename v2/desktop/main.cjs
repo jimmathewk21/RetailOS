@@ -3,7 +3,10 @@ const { mkdirSync } = require("node:fs");
 const path = require("node:path");
 const { launch } = require("./workspace.cjs");
 
-if (app.isPackaged) {
+const networkMode = ["master", "store"].includes(process.env.RETAILOS_MODE);
+if (networkMode && !process.env.RETAILOS_DATA_DIR) {
+  fatal(new Error("Master and Store require a dedicated RETAILOS_DATA_DIR."));
+} else if (app.isPackaged || networkMode) {
   const data = process.env.RETAILOS_DATA_DIR ||
     path.join(process.env.LOCALAPPDATA || app.getPath("appData"), "RetailOS", "v2");
   if (!path.isAbsolute(data)) {

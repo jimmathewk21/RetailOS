@@ -23,6 +23,11 @@ from .demo import demo_router
 from .decision_automation import DecisionAutomation, automation_router
 from .decisions import decision_router
 from .inventory import inventory_router
+from .network_admin import master_admin, store_admin
+from .network_api import Master
+from .network_client import StoreClient
+from .network_runtime import Runtime
+from .network_transport import NetworkListener
 from .ingestion import ingestion_router
 from .orders import orders_router
 from .pos import pos_router
@@ -53,6 +58,11 @@ def create_app(settings: Settings, workspace=None):
     workspace = workspace or Workspace(settings.data_dir)
     sandbox = workspace.mode == "synthetic"
     storage = Storage(workspace.directory)
+    runtime = Runtime(settings.mode, storage)
+    standalone = settings.mode == "standalone"
+    master = Master(storage) if settings.mode == "master" else None
+    listener = NetworkListener.from_env(master) if master else None
+    store = StoreClient(storage) if settings.mode == "store" else None
     warehouse = Warehouse(storage)
     trainer = Trainer(storage)
     automation = DecisionAutomation(storage)
@@ -62,7 +72,8 @@ def create_app(settings: Settings, workspace=None):
 
     @asynccontextmanager
     async def lifespan(app):
-        storage.open()
+        runtime.validate()
+        storage.open(runtime.initialize)
         try:
             with storage.read() as db:
                 source_id = db.execute("SELECT id FROM analytical_source").fetchone()[0]
@@ -70,24 +81,31 @@ def create_app(settings: Settings, workspace=None):
                         or not sandbox and source_id.startswith(SYNTHETIC_SOURCE)):
                     raise ValueError("Database identity does not match the selected workspace")
             warehouse.initialize()
-            if not sandbox:
-                recovery.apply(warehouse)
-            trainer.initialize()
-            if not sandbox:
-                automation.initialize()
-            synthetic.recover()
             stopped = asyncio.Event()
-            tasks = [asyncio.create_task(warehouse.refresh_loop(stopped))]
-            if not sandbox:
-                tasks.append(asyncio.create_task(automation.loop(stopped)))
-            event("backend.ready")
+            tasks = []
             try:
+                if standalone:
+                    if not sandbox:
+                        recovery.apply(warehouse)
+                        automation.initialize()
+                    trainer.initialize()
+                    synthetic.recover()
+                    tasks.append(asyncio.create_task(warehouse.refresh_loop(stopped)))
+                    if not sandbox:
+                        tasks.append(asyncio.create_task(automation.loop(stopped)))
+                if listener:
+                    listener.start()
+                    await listener.ready()
+                event("backend.ready")
                 yield
             finally:
                 stopped.set()
                 await asyncio.gather(*tasks)
-                await asyncio.to_thread(trainer.close)
-                await asyncio.to_thread(synthetic.close)
+                if standalone:
+                    await asyncio.to_thread(trainer.close)
+                    await asyncio.to_thread(synthetic.close)
+                if listener:
+                    await asyncio.to_thread(listener.close)
         finally:
             storage.close()
             event("backend.stopped")
@@ -97,24 +115,23 @@ def create_app(settings: Settings, workspace=None):
     app.state.storage = storage
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1"])
     dates = {key: workspace.marker["config"][key] for key in ("start", "end")} if sandbox else None
-    app.include_router(accounts_router(storage, workspace.mode, dates))
-    app.include_router(catalog_router(storage))
-    app.include_router(inventory_router(storage))
-    app.include_router(orders_router(storage))
-    app.include_router(pos_router(storage))
-    app.include_router(demo_router(storage))
-    app.include_router(warehouse_router(storage, warehouse))
-    app.include_router(analytics_router(storage))
-    app.include_router(analytics_demo_router(storage))
-    app.include_router(predictive_router(storage, trainer))
-    app.include_router(predictive_demo_router(storage))
-    app.include_router(synthetic.router(storage))
-    if not sandbox:
-        app.include_router(ingestion_router(storage))
-        app.include_router(decision_router(storage))
-        app.include_router(procurement_router(storage))
-        app.include_router(automation_router(storage, automation))
-        app.include_router(recovery.router())
+    app.include_router(accounts_router(storage, workspace.mode, dates, settings.mode))
+    if master:
+        app.include_router(master_admin(storage, master, listener))
+    elif store:
+        app.include_router(store_admin(storage, store))
+    elif standalone:
+        for router in (catalog_router(storage), inventory_router(storage), orders_router(storage), pos_router(storage),
+                       demo_router(storage), warehouse_router(storage, warehouse), analytics_router(storage),
+                       analytics_demo_router(storage), predictive_router(storage, trainer),
+                       predictive_demo_router(storage), synthetic.router(storage)):
+            app.include_router(router)
+        if not sandbox:
+            app.include_router(ingestion_router(storage))
+            app.include_router(decision_router(storage))
+            app.include_router(procurement_router(storage))
+            app.include_router(automation_router(storage, automation))
+            app.include_router(recovery.router())
 
     @app.middleware("http")
     async def response_headers(request: Request, call_next):

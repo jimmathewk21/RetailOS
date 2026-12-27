@@ -29,7 +29,7 @@ MANIFEST = "manifest.json"
 MAX_DATABASE = 128 * 1024 * 1024
 MAX_ARCHIVE = MAX_DATABASE + 8192
 FORMAT = 1
-LEGACY_POS_VERSION = 8
+LEGACY_VERSIONS = (8, 9)
 log = logging.getLogger("retailos")
 
 
@@ -46,9 +46,9 @@ def schema(db):
 
 def check_snapshot(db, expected, *, allow_legacy=False):
     version = db.execute("PRAGMA user_version").fetchone()[0]
-    if allow_legacy and version == LEGACY_POS_VERSION:
+    if allow_legacy and version in LEGACY_VERSIONS:
         with closing(sqlite3.connect(":memory:")) as reference:
-            for migration in MIGRATIONS[:LEGACY_POS_VERSION]:
+            for migration in MIGRATIONS[:version]:
                 for statement in migration:
                     reference.execute(statement)
             expected = schema(reference)
@@ -61,6 +61,8 @@ def check_snapshot(db, expected, *, allow_legacy=False):
         raise ValueError("Backup database failed integrity checks")
     if db.execute("SELECT id FROM analytical_source").fetchone()[0].startswith(SYNTHETIC_SOURCE):
         raise ValueError("Synthetic datasets cannot be restored as live backups")
+    if version >= 10 and db.execute("SELECT 1 FROM network_runtime").fetchone():
+        raise ValueError("Network runtimes cannot be restored as standalone backups")
     if not db.execute("""SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id
                           WHERE u.enabled=1 AND r.role_id='owner'
                           AND EXISTS (SELECT 1 FROM owner_enrollment)""").fetchone():
@@ -125,7 +127,7 @@ def extract_archive(archive, snapshot):
         manifest = json.loads(source.read(MANIFEST))
         size = source.getinfo(DATABASE).file_size
         if (not isinstance(manifest, dict) or manifest.get("format") != FORMAT
-                or manifest.get("schema") not in (LEGACY_POS_VERSION, len(MIGRATIONS))
+                or manifest.get("schema") not in (*LEGACY_VERSIONS, len(MIGRATIONS))
                 or manifest.get("bytes") != size or not 0 < size <= MAX_DATABASE):
             raise ValueError("Backup format, schema or size is unsupported")
         with source.open(DATABASE) as payload, snapshot.open("xb") as destination:

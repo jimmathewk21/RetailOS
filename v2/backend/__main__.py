@@ -31,7 +31,8 @@ def main():
     settings = Settings.from_env()
     workspace = Workspace(settings.data_dir, force_live=args.live_workspace)
     with workspace.lock():
-        workspace.select()
+        if settings.mode == "standalone":
+            workspace.select()
         return serve(args, settings, workspace)
 
 
