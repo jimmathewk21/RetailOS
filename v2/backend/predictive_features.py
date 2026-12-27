@@ -9,6 +9,13 @@ HISTORY_DAYS = 210
 PAIR_LIMIT = 16
 
 
+def synthetic_stores(source):
+    # Opening-ledger provenance survives Store renames in older demonstration workspaces.
+    return {row[0] for row in source.execute("""SELECT store_id FROM predictive_demo_stores
+        UNION SELECT store_id FROM inventory_movements WHERE kind='opening'
+        AND reason IN ('Synthetic demonstration stock','Synthetic BI opening stock')""")}
+
+
 @dataclass(frozen=True)
 class Day:
     date: date
@@ -67,7 +74,7 @@ def load_snapshot(target, source, *, network=False, synthetic_end=None):
                              WHERE {active} AND s.active ORDER BY coalesce(a.activity,0) DESC,i.store_id,i.product_id
                              LIMIT ?""", [start, end, PAIR_LIMIT + 1])
     limited = len(pairs) > PAIR_LIMIT
-    demo = set(source.execute("SELECT store_id FROM predictive_demo_stores").fetchall())
+    demo = synthetic_stores(source)
     for pair in pairs[:PAIR_LIMIT]:
         store, product = pair["store_id"], pair["product_id"]
         history = target.execute("""SELECT business_date,sum(quantity),sum(revenue_minor) FROM fact_sales
@@ -90,7 +97,7 @@ def load_snapshot(target, source, *, network=False, synthetic_end=None):
                                     WHERE store_id=? AND product_id=? AND kind IN ('receipt','opening')
                                       AND business_date<=?""", [store, product, end]).fetchone()[0]
         pair["days_since_receipt"] = (end - receipt).days if receipt else None
-        pair["synthetic"] = current[0].startswith(SYNTHETIC_SOURCE) or (store,) in demo
+        pair["synthetic"] = current[0].startswith(SYNTHETIC_SOURCE) or store in demo
     return {"source_id": checkpoint[0], "revision": checkpoint[1], "published_at": checkpoint[2],
             "pairs": pairs[:PAIR_LIMIT], "limited": limited}
 

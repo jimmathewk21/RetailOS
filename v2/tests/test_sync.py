@@ -164,6 +164,17 @@ class SynchronizationTests(unittest.TestCase):
             self.call(reader, "/predictive?store=" + shop, expected=403)
             self.call(reader, "/predictive/train", "POST", {}, expected=403)
             self.assertEqual(self.remote("/api/predictive", token=token)[0], 404)
+            decision_path = "/decisions/intelligence"
+            self.call(master, decision_path + "/policy", "PUT", {"mode": "advisory"})
+            self.assertEqual(self.remote(PREFIX + "/events", "POST", {"events": [], "pending": 2}, token)[0], 200)
+            skipped = self.call(master, decision_path + "/evaluate", "POST")["intelligence"]
+            self.assertEqual((skipped["skipped"], skipped["recommended"]), (1, 0))
+            self.assertEqual(self.deliver(token)[0], 200)
+            generated = self.call(master, decision_path + "/evaluate", "POST")["intelligence"]
+            self.assertGreater(generated["recommended"], 0)
+            self.assertEqual(self.call(reader, decision_path)["decisions"], [])
+            self.assertEqual(self.remote("/api" + decision_path, token=token)[0], 404)
+            self.assertEqual(facts, self.facts())
 
     def test_bootstrap_offline_delivery_restart_and_reconciliation(self):
         master_process, a_process, b_process = ExitStack(), ExitStack(), ExitStack()
@@ -204,6 +215,7 @@ class SynchronizationTests(unittest.TestCase):
             self.call(a, "/products", "POST", products[0], 403)
             self.call(master, "/stores/" + shop_a + "/inventory/movements", "POST", {}, 404)
             self.call(a, "/synthetic", expected=404)
+            self.call(a, "/decisions/intelligence", expected=404)
             self.call(a, "/workspace/backup", expected=404)
             self.assertEqual(self.remote("/api/products")[0], 404)
             self.call(a, "/users", "POST", {"username": "analyst-a", "password": PASSWORD, "role": "analyst",

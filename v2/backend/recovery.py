@@ -29,7 +29,7 @@ MANIFEST = "manifest.json"
 MAX_DATABASE = 128 * 1024 * 1024
 MAX_ARCHIVE = MAX_DATABASE + 8192
 FORMAT = 1
-LEGACY_VERSIONS = (8, 9, 10)
+LEGACY_VERSIONS = (8, 9, 10, 11)
 log = logging.getLogger("retailos")
 
 

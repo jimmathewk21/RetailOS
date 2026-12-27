@@ -177,7 +177,8 @@ function Workspace() {
           ? ["Overview", ...(owner ? ["Network", ...(isMaster ? ["Stores", "Products"] : []), "Users"] : []),
           ...(isStore && identity?.store_ready && (permission("retail.read") || permission("analytics.read")) ? ["Inventory", "Orders"] : []),
           ...(isMaster && permission("analytics.read") ? ["Analytics"] : []),
-          ...(isMaster && permission("ai.read") ? ["AI"] : []), "Account"]
+          ...(isMaster && permission("ai.read") ? ["AI"] : []),
+          ...(isMaster && permission("decisions.read") ? ["Decision Centre"] : []), "Account"]
           : ["Overview", "Products", "Stores", ...(permission("retail.read") ? ["Customers"] : []),
           "Inventory", "Orders", ...(owner ? ["Data Hub"] : []), ...(permission("analytics.read") ? ["Analytics"] : []),
           ...(permission("ai.read") ? ["AI"] : []), ...(!sandbox && permission("decisions.read") ? ["Decision Centre"] : []),
@@ -218,7 +219,7 @@ function Workspace() {
             network={isMaster} initialStore={analyticsStore} />
           : page === "AI" && permission("ai.read") ? <Predictive owner={owner} network={isMaster} />
           : page === "Decision Centre" && permission("decisions.read")
-            ? <Decisions owner={owner} manager={permission("decisions.manage")} />
+            ? <Decisions owner={owner} manager={permission("decisions.manage")} network={isMaster} />
           : page === "Backups" && owner ? <Backups />
           : <>
           <h1>{page}</h1>

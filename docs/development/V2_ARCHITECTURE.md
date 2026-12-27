@@ -183,6 +183,8 @@ Recorded synthetic seven-day holdouts used five origins per series. Coast had 17
 
 ## Decision Centre
 
+Stage D adds an Intelligence view with advisory, human approval and owner-governed autonomous review tasks. Master runs local review workflows without writing Store inventory or procurement transactions. Schema 12 adds scoped intelligence decisions, policy, audit history and task receipts. [Stage D safeguards and workflow](STAGE_D.md)
+
 Owners and store managers can propose, review and execute replenishments and receive or cancel open purchase orders. Managers are restricted to assigned stores. Transfer proposals, approvals and execution require owner authority. Managers and analysts can view a transfer and its notifications only if assigned to both stores. Analysts have read-only business access and can mark their own notifications read. Staff have no Decision Centre access. Only owners manage suppliers or automation.
 
 | State | Permitted transition |

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Form } from "./accounts";
+import { IntelligencePanel } from "./decision-intelligence";
 import { api } from "./api";
 import { DataState, money, Pager, Table, useData, value } from "./retail-shared";
 
@@ -227,7 +228,11 @@ function AutomationPanel({ version, action }: { version: number; action: Action 
   </article>;
 }
 
-export function Decisions({ owner, manager }: { owner: boolean; manager: boolean }) {
+export function Decisions({ owner, manager, network = false }: { owner: boolean; manager: boolean; network?: boolean }) {
+  return network ? <><h1>Decision Centre</h1><IntelligencePanel manager={manager} /></> : <StandaloneDecisions owner={owner} manager={manager} />;
+}
+
+function StandaloneDecisions({ owner, manager }: { owner: boolean; manager: boolean }) {
   const [tab, setTab] = useState("Proposals");
   const [selected, setSelected] = useState("");
   const [status, setStatus] = useState("");
@@ -250,7 +255,7 @@ export function Decisions({ owner, manager }: { owner: boolean; manager: boolean
   return <>
     <h1>Decision Centre</h1>
     <nav className="bi-tabs" aria-label="Decision Centre sections">
-      {["Proposals", "Purchase orders", "Notifications", ...(owner ? ["Suppliers", "Automation"] : [])].map(name =>
+      {["Proposals", "Purchase orders", "Notifications", "Intelligence", ...(owner ? ["Suppliers", "Automation"] : [])].map(name =>
         <button key={name} aria-current={tab === name ? "page" : undefined} onClick={() => { setTab(name); setFeedback(undefined); }}>{name}</button>)}
       <button onClick={() => setVersion(v => v + 1)}>Refresh decisions</button>
     </nav>
@@ -280,6 +285,7 @@ export function Decisions({ owner, manager }: { owner: boolean; manager: boolean
     {tab === "Purchase orders" && <PurchaseOrders version={version} manager={manager} action={action} />}
     {tab === "Suppliers" && owner && <DataState load={load}>{data => <Suppliers data={data} action={action} />}</DataState>}
     {tab === "Automation" && owner && <AutomationPanel version={version} action={action} />}
+    {tab === "Intelligence" && <IntelligencePanel manager={manager} />}
     {tab === "Notifications" && <article><h2>In-app notifications</h2>
       <DataState load={messages}>{items => <Table columns={["Store", "Notification", "When", "Read"]}
         empty="No notifications in your store scope." records={items.map(item => ({ id: item.id, cells: [

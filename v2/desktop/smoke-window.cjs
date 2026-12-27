@@ -319,6 +319,10 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
       await waitFor(() => pageText("ML Demo Tea at ML Demo Coast") && pageText("Model version"));
       click("Decision Centre");
       await waitFor(() => [...document.querySelectorAll("button")].some(item => item.textContent === "Automation"));
+      click("Intelligence");
+      await waitFor(() => pageText("Review task policy") && pageText("Dry run"));
+      click("Evaluate intelligence now");
+      await waitFor(() => pageText("created 0") && pageText("Revenue anomaly"));
       click("Automation");
       await waitFor(() => document.querySelector("[name=maximum]"));
       fill("maximum", "2");
@@ -595,6 +599,24 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
       throw Error("Long predictive workspace did not load");
     })()`);
     await captureView(window, "long-workspace");
+    await contents.executeJavaScript('document.querySelector(\'nav button[aria-label="AI"]\').click(); window.scrollTo(0, 0)');
+    await waitForRenderer(contents, 'document.body.innerText.includes("Stockout risk rankings")');
+    await contents.executeJavaScript(`{
+      const chart = [...document.querySelectorAll("h3")].find(node => node.textContent === "Demand forecast");
+      window.scrollBy(0, chart.getBoundingClientRect().top - 100);
+    }`);
+    await captureView(window, "m-predictive", [[1366, 768]]);
+    await contents.executeJavaScript(`(async () => {
+      document.querySelector('nav button[aria-label="Decision Centre"]').click();
+      for (let i = 0; i < 120; i++) {
+        const tab = [...document.querySelectorAll("button")].find(button => button.textContent === "Intelligence");
+        if (tab) { tab.click(); return; }
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      throw Error("Decision intelligence tab did not render");
+    })()`);
+    await waitForRenderer(contents, 'document.body.innerText.includes("Review task policy") && document.body.innerText.includes("Revenue anomaly")');
+    await captureView(window, "d-intelligence", [[1366, 768]]);
     await verifyWorkspaceViews(window);
     await contents.executeJavaScript('document.querySelector(\'nav button[aria-label="Backups"]\').click()');
     for (let i = 0; i < 100 && !(await contents.executeJavaScript('Boolean(document.querySelector("a[download]"))')); i++) {
@@ -622,7 +644,7 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
       throw Error("Restore did not schedule: " + document.body.innerText.slice(-300));
     })()`);
   } else {
-    assert.match(result.text, /SQLite · schema 11/);
+    assert.match(result.text, /SQLite · schema 12/);
     assert.match(result.text, /DuckDB · connected/);
     assert.ok(result.cookieHidden);
     assert.ok(result.staffLimited);

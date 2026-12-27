@@ -134,6 +134,12 @@ async function verifyNetworkWindow(window, phase, captureView, downloadTo) {
       `);
       await captureView(window, "n3-dashboard", [[1920, 1080]]);
       await run(`
+        click("AI");
+        await wait(() => text("Training covers the synchronized facts") && text("Train models"));
+        click("Decision Centre");
+        await wait(() => text("Review task policy") && text("Evaluate intelligence now"));
+        click("Evaluate intelligence now");
+        await wait(() => text("created 0") && text("Human approval"));
         click("Network");
         await wait(() => text("Revoke device"));
       `);

@@ -6,8 +6,9 @@ from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request
 
-from .auth import Principal, audit, principal
+from .auth import audit, principal
 from .catalog import owner
+from .decision_intelligence import evaluate_intelligence, intelligence_policy, scheduled_owner
 from .decision_rules import (ACTIVE_SQL, RECOMMENDATIONS, Policy, Proposal, fresh, notice,
                              now, one, propose, record_state, settings, stock)
 
@@ -16,9 +17,10 @@ log = logging.getLogger("retailos")
 
 
 class DecisionAutomation:
-    def __init__(self, storage):
+    def __init__(self, storage, *, network=False):
         self.storage = storage
         self.guard = threading.Lock()
+        self.network = network
 
     def initialize(self):
         with self.storage.transaction() as db:
@@ -36,22 +38,22 @@ class DecisionAutomation:
                 except Exception:
                     log.warning("Decision scheduler deferred an evaluation")
 
-    @staticmethod
-    def actor(db, request):
+    def actor(self, db, request):
         if request is not None:
             actor = principal(db, request)
             owner(actor)
             return actor
+        _, intelligence, configured_by = intelligence_policy(db)
+        if intelligence.emergency_stop:
+            return None
+        if intelligence.scheduled:
+            return scheduled_owner(db, configured_by)
         policy = settings(db)
-        if not policy["enabled"]:
-            return None
-        row = db.execute("""SELECT u.id,u.username FROM users u JOIN user_roles r ON r.user_id=u.id
-                           WHERE u.id=? AND u.enabled=1 AND r.role_id='owner'""", (policy["enabled_by"],)).fetchone()
-        if not row:
-            return None
-        return Principal(row[0], row[1], ("owner",), (), ())
+        if not self.network and intelligence.mode == "human" and policy["enabled"]:
+            return scheduled_owner(db, policy["enabled_by"])
+        return None
 
-    def evaluate(self, request=None):
+    def evaluate(self, request=None, *, intelligence_only=False):
         if not self.guard.acquire(blocking=False):
             if request is not None:
                 raise HTTPException(409, "A decision evaluation is already running")
@@ -64,8 +66,10 @@ class DecisionAutomation:
                 if actor is None:
                     return None
                 policy = settings(db)
+                _, intelligence, _ = intelligence_policy(db)
                 last = db.execute("SELECT max(started_at) FROM decision_runs").fetchone()[0]
-                if request is None and last is not None and at < last + policy["interval_seconds"]:
+                interval = intelligence.interval_seconds if intelligence.scheduled else policy["interval_seconds"]
+                if request is None and last is not None and at < last + interval:
                     return None
             with self.storage.transaction() as db:
                 actor = self.actor(db, request)
@@ -78,7 +82,13 @@ class DecisionAutomation:
                     actor = self.actor(db, request)
                     if actor is None:
                         raise RuntimeError("Evaluation no longer authorized")
-                    report = self.generate(db, actor, at)
+                    _, policy, _ = intelligence_policy(db)
+                    report = {}
+                    if (not intelligence_only and not self.network and policy.mode == "human" and not policy.emergency_stop
+                            and (request is not None or settings(db)["enabled"])):
+                        report.update(self.generate(db, actor, at))
+                    if intelligence_only or (request is None and policy.scheduled):
+                        report["intelligence"] = evaluate_intelligence(db, actor, at, network=self.network)
                     db.execute("UPDATE decision_runs SET finished_at=?,outcome='success',result=? WHERE id=?",
                                (now(), json.dumps(report), run))
                     audit(db, "decisions.evaluated", actor.id, run)

@@ -176,7 +176,7 @@ class SyntheticTests(unittest.TestCase):
             self.call(sandbox, "/auth/login", "POST", {"username": "sandbox-owner", "password": REPLACEMENT})
             shops = self.call(sandbox, "/stores")
             self.assertTrue(all(shop["name"].startswith("Synthetic") for shop in shops))
-            for path in ("/workspace/backup", "/data/imports", "/decisions", "/decisions/automation"):
+            for path in ("/workspace/backup", "/data/imports", "/decisions", "/decisions/automation", "/decisions/intelligence"):
                 self.call(sandbox, path, expected=404)
             self.call(sandbox, "/synthetic/runs", "POST", payload(QUICK, "REPLACE"), 409)
             report = self.call(sandbox, "/analytics?start=2025-10-01&end=2025-10-30")

@@ -21,6 +21,7 @@ from .analytics_demo import analytics_demo_router
 from .catalog import catalog_router
 from .demo import demo_router
 from .decision_automation import DecisionAutomation, automation_router
+from .decision_intelligence import intelligence_router
 from .decisions import decision_router
 from .inventory import inventory_router
 from .network_admin import master_admin, store_admin
@@ -68,7 +69,7 @@ def create_app(settings: Settings, workspace=None):
     warehouse = Warehouse(storage, network=master is not None)
     dates = {key: workspace.marker["config"][key] for key in ("start", "end")} if sandbox else None
     trainer = Trainer(storage, network=master is not None, synthetic_end=dates["end"] if dates else None)
-    automation = DecisionAutomation(storage)
+    automation = DecisionAutomation(storage, network=master is not None)
     recovery = Recovery(storage)
     synthetic = SyntheticJobs(workspace)
     desktop_key = os.environ.get("RETAILOS_DESKTOP_KEY", "")
@@ -101,7 +102,9 @@ def create_app(settings: Settings, workspace=None):
                     await listener.ready()
                 if master:
                     trainer.initialize()
+                    automation.initialize()
                     tasks.append(asyncio.create_task(warehouse.refresh_loop(stopped)))
+                    tasks.append(asyncio.create_task(automation.loop(stopped)))
                 if store_sync:
                     tasks.append(asyncio.create_task(store_sync.loop(stopped)))
                 event("backend.ready")
@@ -127,7 +130,7 @@ def create_app(settings: Settings, workspace=None):
     if master:
         for router in (master_admin(storage, master, listener, warehouse), catalog_router(storage, mode="master"),
                        warehouse_router(storage, warehouse), analytics_router(storage, network=True),
-                       predictive_router(storage, trainer)):
+                       predictive_router(storage, trainer), intelligence_router(storage, automation, network=True)):
             app.include_router(router)
     elif store:
         for router in (store_admin(storage, store, store_sync), catalog_router(storage, mode="store"),
@@ -145,6 +148,7 @@ def create_app(settings: Settings, workspace=None):
             app.include_router(decision_router(storage))
             app.include_router(procurement_router(storage))
             app.include_router(automation_router(storage, automation))
+            app.include_router(intelligence_router(storage, automation))
             app.include_router(recovery.router())
 
     @app.middleware("http")

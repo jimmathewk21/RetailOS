@@ -30,6 +30,7 @@ RetailOS V2 targets a functional, installable Windows desktop application by Dec
 | N2 | Verified locally, pending owner acceptance | [Offline Store operations and durable synchronization](STAGE_N2.md) |
 | N3 | Verified locally, pending owner acceptance | [Network operations workspace and consolidated reporting](STAGE_N3.md) |
 | M | Verified locally, pending owner acceptance | [Retail forecasting and inventory risk](STAGE_M.md) |
+| D | Verified locally, pending owner acceptance | [Policy-governed decision intelligence](STAGE_D.md) |
 
 The accelerated plan supersedes standalone 0E.7–0E.9. Stage H is the final accelerated stage. Advanced optimization, WhatsApp, conversational AI, macOS packaging and enterprise infrastructure are deferred.
 

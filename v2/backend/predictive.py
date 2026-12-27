@@ -13,7 +13,7 @@ from pydantic import Field, model_validator
 from .accounts import Input, StoreId
 from .auth import audit, principal
 from .catalog import owner, rows
-from .predictive_features import age_days, load_snapshot
+from .predictive_features import age_days, load_snapshot, synthetic_stores
 from .predictive_models import FOREST_DEPTH, FOREST_SEED, FOREST_TREES, HORIZONS, anomalies, known, train_forecast, train_risk
 
 
@@ -215,6 +215,7 @@ def predictive_router(storage, trainer):
             series = []
             if active and active[0]["source_id"] == source[0]:
                 run = active[0]
+                demo_stores = synthetic_stores(db)
                 products = rows(db.execute(f"""SELECT DISTINCT p.id,p.name,p.sku FROM predictive_series s
                                              JOIN products p ON p.id=s.product_id
                                              WHERE s.run_id=? {scope_sql} AND (? IS NULL OR s.store_id=?)
@@ -225,6 +226,7 @@ def predictive_router(storage, trainer):
                                             AND (? IS NULL OR s.product_id=?)""",
                                       [run["id"], *filters, store, store, product, product]):
                     payload = json.loads(row[0])
+                    payload["synthetic"] = payload["synthetic"] or payload["store_id"] in demo_stores
                     payload["advice"] = {"id": row[1], **json.loads(row[2])} if row[1] else None
                     if payload["advice"] and run["algorithm"] >= 2:
                         advice = payload["advice"]
