@@ -37,7 +37,7 @@ The post-build npm audit reported zero findings with development dependencies om
 
 ## Runtime and ownership
 
-The N1 branch introduces opt-in Master and Store runtimes with separate local database directories. Standalone remains the default. N1 delivers scoped enrollment over a dedicated TLS listener and keeps distributed business writes gated pending N2. [Master–Store architecture](NETWORK_ARCHITECTURE.md)
+The network branch adds opt-in Master and Store runtimes with separate local database directories. Standalone remains the default. Master enrolls scoped devices over a dedicated TLS listener and publishes versioned catalogs. Bootstrapped Stores use local POS and inventory offline. Schema 11 adds catalog revisions and transactional delivery ledgers. Master reconciles accepted events into its operational database and publishes the derived warehouse. [Master–Store architecture](NETWORK_ARCHITECTURE.md)
 
 ```mermaid
 flowchart LR

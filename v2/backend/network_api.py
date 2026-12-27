@@ -1,3 +1,4 @@
+import asyncio
 import re
 import secrets
 import time
@@ -10,6 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import StringConstraints, ValidationError
 from starlette.concurrency import run_in_threadpool
+from starlette.requests import ClientDisconnect
 
 from .accounts import Input, StoreId
 from .auth import AttemptLimit, audit
@@ -108,23 +110,47 @@ class Master:
         return {**self.identity(db), **store, "protocol_version": VERSION, "bootstrap": "pending"}
 
     def authenticate(self, authorization, organization=None, store=None):
+        with self.storage.transaction() as db:
+            return self.authenticate_in(db, authorization, organization, store)
+
+    def authenticate_in(self, db, authorization, organization=None, store=None):
         match = re.fullmatch(f"Bearer ({TOKEN_PATTERN})", authorization)
         if not match:
             raise HTTPException(401, "Device authentication required")
-        with self.storage.transaction() as db:
-            device = db.execute("""SELECT d.id FROM network_devices d JOIN stores s ON s.id=d.store_id
-                                   WHERE d.digest=? AND d.revoked_at IS NULL AND s.active=1""",
-                                (verifier(match[1]),)).fetchone()
-            if not device:
-                raise HTTPException(401, "Device authentication failed")
-            scope = self.scope(db, device[0])
-            if organization is not None and (organization != scope["organization_id"] or store != scope["store_id"]):
-                raise HTTPException(403, "Device scope does not match")
-            db.execute("UPDATE network_devices SET last_contact=? WHERE id=?", (int(time.time()), device[0]))
-            return scope
+        device = db.execute("""SELECT d.id FROM network_devices d JOIN stores s ON s.id=d.store_id
+                               WHERE d.digest=? AND d.revoked_at IS NULL AND s.active=1""",
+                            (verifier(match[1]),)).fetchone()
+        if not device:
+            raise HTTPException(401, "Device authentication failed")
+        scope = self.scope(db, device[0])
+        if organization is not None and (organization != scope["organization_id"] or store != scope["store_id"]):
+            raise HTTPException(403, "Device scope does not match")
+        db.execute("UPDATE network_devices SET last_contact=? WHERE id=?", (int(time.time()), device[0]))
+        return scope
+
+
+async def bounded_json(request, model, limit):
+    if request.headers.get("content-type") != "application/json":
+        raise HTTPException(415, "JSON is required")
+    body = bytearray()
+    try:
+        async with asyncio.timeout(5):
+            async for part in request.stream():
+                if len(body) + len(part) > limit:
+                    raise HTTPException(413, "Network request is too large")
+                body.extend(part)
+    except (ClientDisconnect, TimeoutError):
+        raise HTTPException(408, "Network request was interrupted") from None
+    try:
+        return model.model_validate_json(body)
+    except ValidationError:
+        raise HTTPException(400, "Network request is invalid") from None
 
 
 def network_app(master, enrollment_limit=None):
+    from .sync_contract import MAX_BODY, Delivery
+    from .sync_master import catalog_snapshot, ingest
+
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     limit = enrollment_limit or AttemptLimit(maximum=30, seconds=60)
 
@@ -132,7 +158,7 @@ def network_app(master, enrollment_limit=None):
     async def enforce_transport(request, call_next):
         if request.url.scheme != "https":
             return JSONResponse({"detail": "TLS is required"}, status_code=400)
-        if request.url.path != PREFIX + "/enroll" and (
+        if request.url.path not in (PREFIX + "/enroll", PREFIX + "/events") and (
             request.headers.get("content-length", "0") != "0" or "transfer-encoding" in request.headers
         ):
             return JSONResponse({"detail": "This endpoint accepts no body"}, status_code=400)
@@ -147,17 +173,7 @@ def network_app(master, enrollment_limit=None):
     @app.post(PREFIX + "/enroll", status_code=201)
     async def enroll(request: Request):
         limit.reserve()
-        if request.headers.get("content-type") != "application/json":
-            raise HTTPException(415, "JSON is required")
-        body = bytearray()
-        async for part in request.stream():
-            if len(body) + len(part) > 2048:
-                raise HTTPException(413, "Enrollment request is too large")
-            body.extend(part)
-        try:
-            form = Enrollment.model_validate_json(body)
-        except ValidationError:
-            raise HTTPException(400, "Enrollment request is invalid") from None
+        form = await bounded_json(request, Enrollment, 2048)
         return await run_in_threadpool(master.redeem, form)
 
     @app.post(PREFIX + "/heartbeat")
@@ -167,6 +183,25 @@ def network_app(master, enrollment_limit=None):
     @app.get(PREFIX + "/organizations/{organization}/stores/{store}")
     def configuration(organization: StoreId, store: StoreId, request: Request):
         return master.authenticate(request.headers.get("authorization", ""), organization, store)
+
+    @app.get(PREFIX + "/catalog/{after}")
+    def next_catalog(after: int, request: Request):
+        if not 0 <= after < 2**31 - 1:
+            raise HTTPException(422, "Invalid catalog revision")
+        with master.storage.transaction() as db:
+            scope = master.authenticate_in(db, request.headers.get("authorization", ""))
+            snapshot = catalog_snapshot(db, scope["store_id"], after + 1)
+            return {"catalog": snapshot.model_dump() if snapshot else None}
+
+    def receive(authorization, payload):
+        with master.storage.transaction() as db:
+            scope = master.authenticate_in(db, authorization)
+            return ingest(db, scope, payload)
+
+    @app.post(PREFIX + "/events")
+    async def events(request: Request):
+        payload = await bounded_json(request, Delivery, MAX_BODY)
+        return await run_in_threadpool(receive, request.headers.get("authorization", ""), payload)
 
     # FastAPI's default validation format may echo incoming inputs.
     @app.exception_handler(RequestValidationError)

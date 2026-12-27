@@ -108,6 +108,7 @@ function Workspace() {
   const sandbox = identity?.workspace === "synthetic";
   const runtime = identity?.runtime;
   const isMaster = runtime === "master";
+  const isStore = runtime === "store";
   const distributed = isMaster || runtime === "store";
   const runtimeLabel = isMaster ? "Master" : "Store";
   const dates = identity?.workspace_dates ?? undefined;
@@ -171,7 +172,9 @@ function Workspace() {
     <div className={collapsed ? "shell shell-collapsed" : "shell"}>
       <aside>
         <nav id="workspace-navigation" aria-label="Workspace">{(distributed
-          ? ["Overview", ...(owner ? ["Network", ...(isMaster ? ["Stores"] : []), "Users"] : []), "Account"]
+          ? ["Overview", ...(owner ? ["Network", ...(isMaster ? ["Stores", "Products"] : []), "Users"] : []),
+          ...(isStore && identity?.store_ready && (permission("retail.read") || permission("analytics.read")) ? ["Inventory", "Orders"] : []),
+          ...(isMaster && permission("analytics.read") ? ["Analytics"] : []), "Account"]
           : ["Overview", "Products", "Stores", ...(permission("retail.read") ? ["Customers"] : []),
           "Inventory", "Orders", ...(owner ? ["Data Hub"] : []), ...(permission("analytics.read") ? ["Analytics"] : []),
           ...(permission("ai.read") ? ["AI"] : []), ...(!sandbox && permission("decisions.read") ? ["Decision Centre"] : []),
@@ -180,7 +183,7 @@ function Workspace() {
       <section className="content">
         {error && <p role="alert">{error}</p>}
         {distributed && (page === "Overview" || page === "Network") ? <>
-          {owner ? isMaster ? <MasterNetwork manageStores={() => navigate("Stores")} /> : <StoreNetwork />
+          {owner ? isMaster ? <MasterNetwork manageStores={() => navigate("Stores")} /> : <StoreNetwork refreshIdentity={refresh} />
             : <article><h1>{runtimeLabel} workspace</h1><p>Network enrollment and configuration are managed by the local owner.</p></article>}
           {page === "Overview" && <Status />}
         </> : page === "Overview" ? <><Dashboard analytics={permission("analytics.read")} decisions={!sandbox && permission("decisions.read")}
@@ -195,7 +198,7 @@ function Workspace() {
           {owner && !sandbox && <p>Set up an offline recovery credential in Account and keep a current backup.</p>}
         </> : page === "Products" || page === "Stores" || page === "Customers"
           ? <Catalog key={page} kind={page} owner={owner} />
-          : page === "Inventory" ? <DataState load={stores}>{items => <Inventory stores={items} writable={permission("inventory.write")} />}</DataState>
+          : page === "Inventory" ? <DataState load={stores}>{items => <Inventory stores={items} writable={permission("inventory.write")} network={isStore} />}</DataState>
           : page === "Orders" ? <DataState load={stores}>{items => <Orders stores={items} sandbox={sandbox} userId={user.id}
             canPost={permission("retail.write")} canReverse={permission("orders.reverse")} />}</DataState>
           : page === "Data Hub" && owner ? <DataHub sandbox={sandbox} />

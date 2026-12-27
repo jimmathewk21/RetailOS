@@ -105,7 +105,9 @@ def accounts_router(storage, workspace_mode="live", workspace_dates=None, runtim
                     raise
                 user = None
             return {"enrollment_required": not enrolled(db), "user": user, "workspace": workspace_mode,
-                    "workspace_dates": workspace_dates if user else None, "runtime": runtime_mode}
+                    "workspace_dates": workspace_dates if user else None, "runtime": runtime_mode,
+                    "store_ready": bool(user and runtime_mode == "store" and assigned_store(db) and
+                                        db.execute("SELECT catalog_revision FROM sync_state").fetchone()[0])}
 
     @router.post("/auth/enroll", status_code=201)
     def enroll(data: NewAccount, response: Response):

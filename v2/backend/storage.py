@@ -11,6 +11,7 @@ from .retail_schema import RETAIL_MIGRATION
 from .predictive_schema import PREDICTIVE_MIGRATION
 from .decision_schema import DECISION_MIGRATION
 from .network_schema import NETWORK_MIGRATION
+from .sync_schema import SYNC_MIGRATION
 
 
 # Each entry is an immutable, ordered migration, applied in one transaction.
@@ -85,6 +86,7 @@ MIGRATIONS = (
         "CREATE INDEX order_history_by_payment ON order_payments(method,order_id)",
     ),
     NETWORK_MIGRATION,
+    SYNC_MIGRATION,
 )
 
 

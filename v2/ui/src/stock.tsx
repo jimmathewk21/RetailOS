@@ -24,7 +24,7 @@ export function StorePicker({ stores, id, choose }: { stores: Store[]; id: strin
   </select></label>;
 }
 
-export function Inventory({ stores, writable }: { stores: Store[]; writable: boolean }) {
+export function Inventory({ stores, writable, network = false }: { stores: Store[]; writable: boolean; network?: boolean }) {
   const [id, setId] = useState(stores.find(store => store.active)?.id ?? stores[0]?.id ?? "");
   const store = stores.find(item => item.id === id);
   return <div className="operations-workspace">
@@ -32,12 +32,12 @@ export function Inventory({ stores, writable }: { stores: Store[]; writable: boo
       <div><h1>Inventory</h1><p>Stock balances, receipts and movement history by store.</p></div>
       {stores.length > 0 && <StorePicker stores={stores} id={id} choose={setId} />}
     </header>
-    {store ? <StockWorkspace key={id} store={store} writable={writable && Boolean(store.active)} />
+    {store ? <StockWorkspace key={id} store={store} writable={writable && Boolean(store.active)} network={network} />
       : <article><p>{stores.length ? "Choose a store to view stock." : "No stores are available to this account."}</p></article>}
   </div>;
 }
 
-function StockWorkspace({ store, writable }: { store: Store; writable: boolean }) {
+function StockWorkspace({ store, writable, network }: { store: Store; writable: boolean; network: boolean }) {
   const path = `/stores/${store.id}/inventory`;
   const [filters, setFilters] = useState(initialFilters);
   const [categories, setCategories] = useState<string[]>([]);
@@ -68,7 +68,7 @@ function StockWorkspace({ store, writable }: { store: Store; writable: boolean }
         </dl>
         <p className="inventory-freshness"><span className="status-dot" aria-hidden="true" />Operational ledger · Checked {stamp(summary.checked_at)}</p>
       </>}</DataState>
-      {writable && <StockActions path={path} saved={message => {
+      {writable && <StockActions path={path} network={network} saved={message => {
         setRevision(v => v + 1);
         setNotice(message);
       }} />}
@@ -163,7 +163,7 @@ function MovementHistory({ path, product, revision }: { path: string; product?: 
   </>}</DataState>;
 }
 
-function StockActions({ path, saved }: { path: string; saved: (message: string) => void }) {
+function StockActions({ path, saved, network }: { path: string; saved: (message: string) => void; network: boolean }) {
   const [productSearch, setProductSearch] = useState("");
   const [changeKind, setChangeKind] = useState("receipt");
   const [receiptForm, setReceiptForm] = useState(0);
@@ -189,14 +189,14 @@ function StockActions({ path, saved }: { path: string; saved: (message: string) 
         <div className="bi-filters">
           <ProductSelect name="product" label="Product" items={items} />
           <label>Movement type<select name="kind" value={changeKind} onChange={e => setChangeKind(e.target.value)}>
-            <option value="receipt">Receipt</option><option value="opening">Opening stock</option><option value="adjustment">Adjustment</option>
+            <option value="receipt">Receipt</option>{!network && <option value="opening">Opening stock</option>}<option value="adjustment">Adjustment</option>
           </select></label>
           <label>Quantity<input name="quantity" type="number" min={changeKind === "adjustment" ? -1000000 : 1} max={1000000} step={1} required /></label>
           <label>Reason<input name="reason" maxLength={100} required /></label>
           <label>Business reference<input name="reference" maxLength={100} required /></label>
         </div>
       </Form>
-      <h3>Low-stock threshold</h3>
+      {!network && <><h3>Low-stock threshold</h3>
       <Form submit="Save threshold" onSave={async data => {
         await api(path + "/" + value(data, "thresholdProduct") + "/threshold", "PUT", { threshold: Number(data.get("threshold")) });
         saved("Low-stock threshold saved.");
@@ -205,7 +205,7 @@ function StockActions({ path, saved }: { path: string; saved: (message: string) 
           <ProductSelect name="thresholdProduct" label="Threshold product" items={items} />
           <label>Threshold<input name="threshold" type="number" min={0} max={1000000000} step={1} required /></label>
         </div>
-      </Form>
+      </Form></>}
     </> : <p>No active products match this search.</p>}</DataState>
   </details>;
 }

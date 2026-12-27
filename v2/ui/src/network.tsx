@@ -3,6 +3,7 @@ import { Form } from "./accounts";
 import { api } from "./api";
 import type { Store } from "./api";
 import { DataState, Table, useData, value } from "./retail-shared";
+import type { Product } from "./retail-shared";
 
 const endpoint = "/network";
 const timestamp = (seconds: number) => new Date(seconds * 1000).toLocaleString();
@@ -14,9 +15,73 @@ type MasterStatus = {
 };
 type StoreStatus = {
   address: string; trust_sha256: string; protocol_version: number; bootstrap: string;
+  sync: { catalog_revision: number; last_contact: number | null; last_success: number | null;
+    pending: number; acknowledged: number; error: string | null };
   assignment: { organization_name: string; organization_id: string; master_id: string;
     store_name: string; store_code: string; store_id: string; device_id: string } | null;
 };
+type CatalogSnapshot = { catalog: { revision: number; products: (Product & { threshold: number })[] } | null };
+
+function CatalogSetup({ stores }: { stores: Store[] }) {
+  const [store, setStore] = useState("");
+  const path = store ? endpoint + "/stores/" + store + "/catalog" : null;
+  const snapshot = useData<CatalogSnapshot>(path);
+  return <article><h2>Store catalog</h2>
+    <label>Catalog store<select value={store} onChange={event => setStore(event.target.value)}>
+      <option value="">Choose a store</option>
+      {stores.filter(item => item.active).map(item => <option value={item.id} key={item.id}>{item.name} ({item.code})</option>)}
+    </select></label>
+    {path && <DataState load={snapshot}>{({ catalog }) => <CatalogDraft key={store} path={path} catalog={catalog} />}</DataState>}
+  </article>;
+}
+
+function CatalogDraft({ path, catalog }: { path: string; catalog: CatalogSnapshot["catalog"] }) {
+  const [search, setSearch] = useState("");
+  const [revision, setRevision] = useState(catalog?.revision ?? 0);
+  const [locked, setLocked] = useState(catalog?.products.map(product => product.id) ?? []);
+  const [draft, setDraft] = useState<{ product: Product; opening: number; threshold: number }[]>(() => (catalog?.products ?? []).map(product => ({
+    product, opening: 0, threshold: product.threshold,
+  })));
+  const products = useData<Product[]>("/products?q=" + encodeURIComponent(search));
+  function change(id: string, field: "opening" | "threshold", amount: number) {
+    setDraft(current => current.map(row => row.product.id === id ? { ...row, [field]: amount } : row));
+  }
+  return <>
+    <p>{revision ? "Published revision " + revision : "No catalog published. Set opening stock for the first revision."}</p>
+    <label>Find Master products<input type="search" maxLength={100} placeholder="SKU or product name"
+      value={search} onChange={event => setSearch(event.target.value)} /></label>
+    <DataState load={products}>{items => {
+      const choices = items.filter(product => !draft.some(row => row.product.id === product.id));
+      return choices.length ? <Form submit="Add product to draft" onSave={async form => {
+        const product = choices.find(item => item.id === value(form, "catalogProduct"));
+        if (product) setDraft(current => [...current, { product, opening: 0, threshold: 0 }]);
+      }}><label>Master product<select name="catalogProduct" required defaultValue="">
+        <option value="">Choose a product</option>
+        {choices.map(product => <option key={product.id} value={product.id}>{product.name} ({product.sku})</option>)}
+      </select></label></Form> : <p>No unassigned products match this search.</p>;
+    }}</DataState>
+    {draft.length > 0 && <Form submit="Publish Store catalog" onSave={async () => {
+      const result = await api<{ revision: number }>(path, "PUT", {
+        items: draft.map(({ product, opening, threshold }) => ({ product_id: product.id, opening, threshold })),
+      });
+      setRevision(result.revision);
+      setLocked(draft.map(row => row.product.id));
+      setDraft(current => current.map(row => ({ ...row, opening: 0 })));
+    }}>
+      <Table columns={["Product", ...(!revision ? ["Opening units"] : []), "Low-stock threshold", "Assignment"]}
+        empty="Add a product to the draft." records={draft.map(({ product, opening, threshold }) => ({
+          id: product.id, cells: [product.name + " (" + product.sku + ")",
+            ...(!revision ? [<input aria-label={product.sku + " opening units"} type="number" min={0} max={1000000}
+              required value={opening} onChange={event => change(product.id, "opening", Number(event.target.value))} />] : []),
+            <input aria-label={product.sku + " low-stock threshold"} type="number" min={0} max={1000000000}
+              required value={threshold} onChange={event => change(product.id, "threshold", Number(event.target.value))} />,
+            locked.includes(product.id) ? "Published" : <button type="button" className="button-secondary"
+              onClick={() => setDraft(current => current.filter(row => row.product.id !== product.id))}>Remove draft row</button>,
+          ],
+        }))} />
+    </Form>}
+  </>;
+}
 
 export function MasterNetwork({ manageStores }: { manageStores: () => void }) {
   const [revision, setRevision] = useState(0);
@@ -48,6 +113,7 @@ export function MasterNetwork({ manageStores }: { manageStores: () => void }) {
           <button className="button-secondary" onClick={() => setIssued(undefined)}>Hide enrollment code</button>
         </div>}
       </article>
+      <DataState load={stores}>{list => <CatalogSetup stores={list} />}</DataState>
       <article><div className="workspace-heading"><h2>Enrolled devices</h2><button className="button-secondary" onClick={refresh}>Reload network status</button></div>
         <Table columns={["Store", "Device", "Status", "Last authenticated contact", "Access"]} empty="No devices enrolled."
           records={current.devices.map(device => ({ id: device.id, cells: [
@@ -78,7 +144,7 @@ export function MasterNetwork({ manageStores }: { manageStores: () => void }) {
   </div>;
 }
 
-export function StoreNetwork() {
+export function StoreNetwork({ refreshIdentity }: { refreshIdentity: () => Promise<void> }) {
   const status = useData<StoreStatus>(endpoint);
   const [updated, setUpdated] = useState<StoreStatus>();
   const [connected, setConnected] = useState(false);
@@ -100,11 +166,24 @@ export function StoreNetwork() {
             <div><dt>Store identity</dt><dd className="wrap-id">{current.assignment.store_id}</dd></div>
             <div><dt>Master identity</dt><dd className="wrap-id">{current.assignment.master_id}</dd></div>
           </dl>
-          <p className="bi-notice">Catalog and stock setup pending. Checkout is unavailable until bootstrap is supported.</p>
+          <p className="bi-notice">{current.bootstrap === "ready"
+            ? "Catalog and stock ready. Checkout and inventory work offline."
+            : "Catalog and stock setup pending. Your Master must publish a catalog before checkout."}</p>
+          <dl className="bi-cards">
+            <div><dt>Catalog revision</dt><dd>{current.sync.catalog_revision || "Awaiting catalog"}</dd></div>
+            <div><dt>Pending events</dt><dd>{current.sync.pending}</dd></div>
+            <div><dt>Acknowledged events</dt><dd>{current.sync.acknowledged}</dd></div>
+          </dl>
+          {current.sync.error && <p role="status" className="bi-notice">{current.sync.error}</p>}
+          <Form submit="Sync now" onSave={async () => {
+            setUpdated(await api(endpoint + "/sync", "POST", undefined, 15000));
+            await refreshIdentity();
+          }} />
           <Form submit="Check Master connection" onSave={async () => {
             setConnected(false);
             setUpdated(await api(endpoint + "/check", "POST", undefined, 15000));
             setConnected(true);
+            await refreshIdentity();
           }} />
         </> : <Form submit="Enroll Store device" onSave={async data => {
           setConnected(false);

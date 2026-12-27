@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import Field
 
 from .accounts import Input, StoreId
@@ -31,8 +31,8 @@ def active_record(db, table, identifier, label):
         raise HTTPException(409, f"{label} is inactive")
 
 
-def event(db, kind, store, *, order=None, movement=None, recorded_at=None):
-    eid = uuid4().hex
+def event(db, kind, store, *, order=None, movement=None, recorded_at=None, identifier=None):
+    eid = identifier or uuid4().hex
     db.execute("""INSERT INTO retail_events(id,kind,version,store_id,order_id,movement_id,recorded_at)
                   VALUES (?, ?, 1, ?, ?, ?, coalesce(?, CURRENT_TIMESTAMP))""",
                (eid, kind, store, order, movement, recorded_at))
@@ -40,7 +40,7 @@ def event(db, kind, store, *, order=None, movement=None, recorded_at=None):
 
 
 def movement(db, store, product, quantity, kind, reason, reference, actor, *,
-             order=None, request_id=None, recorded_at=None, unit_cost_minor=None):
+             order=None, request_id=None, recorded_at=None, unit_cost_minor=None, identifier=None):
     db.execute("INSERT INTO inventory(store_id, product_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
                (store, product))
     result = db.execute("""UPDATE inventory SET quantity=quantity+?
@@ -48,7 +48,7 @@ def movement(db, store, product, quantity, kind, reason, reference, actor, *,
                            RETURNING quantity""", (quantity, store, product, quantity)).fetchone()
     if result is None:
         raise HTTPException(409, "Insufficient stock" if quantity < 0 else "Inventory quantity exceeds the supported limit")
-    mid = uuid4().hex
+    mid = identifier or uuid4().hex
     cost = unit_cost_minor if unit_cost_minor is not None else db.execute(
         "SELECT cost_minor FROM products WHERE id=?", (product,)
     ).fetchone()[0]
@@ -85,8 +85,9 @@ def record_stock_change(db, store_id, actor, data, *, recorded_at=None):
     return {"id": mid, "balance_after": balance}
 
 
-def inventory_router(storage):
-    router = APIRouter(prefix="/api/stores/{store_id}/inventory")
+def inventory_router(storage, store_sync=None):
+    router = APIRouter(prefix="/api/stores/{store_id}/inventory",
+                       dependencies=[Depends(store_sync.require_ready)] if store_sync else [])
 
     @router.get("/workspace")
     def workspace(
@@ -167,7 +168,14 @@ def inventory_router(storage):
     @router.post("/movements", status_code=201)
     def change(store_id: StoreId, data: StockChange, request: Request):
         with storage.transaction() as db:
-            result = record_stock_change(db, store_id, principal(db, request), data)
+            actor = principal(db, request)
+            if store_sync and data.kind == "opening":
+                raise HTTPException(403, "Opening stock is installed from the Master catalog")
+            result = record_stock_change(db, store_id, actor, data)
+            if store_sync:
+                from .sync_store import queue_movement
+
+                queue_movement(db, result["id"])
         return result
 
     @router.put("/{product_id}/threshold")
@@ -175,6 +183,8 @@ def inventory_router(storage):
         with storage.transaction() as db:
             actor = principal(db, request)
             actor.require("inventory.write", store_id)
+            if store_sync:
+                raise HTTPException(403, "Thresholds are managed by the Master catalog")
             active_record(db, "stores", store_id, "Store")
             active_record(db, "products", product_id, "Product")
             db.execute("""INSERT INTO inventory(store_id, product_id, threshold) VALUES (?, ?, ?)

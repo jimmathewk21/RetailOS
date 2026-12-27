@@ -66,7 +66,7 @@ class MasterConnection:
         self.context.minimum_version = ssl.TLSVersion.TLSv1_2
         self.context.load_verify_locations(cadata=pem.decode("ascii"))
 
-    def request(self, method, path, *, payload=None, token=None):
+    def request(self, method, path, *, payload=None, token=None, max_response=8192):
         conn = http.client.HTTPSConnection(self.host, self.port, timeout=4, context=self.context)
         headers = {"Accept": "application/json"}
         if payload is not None:
@@ -78,8 +78,8 @@ class MasterConnection:
             response = conn.getresponse()
             if response.status not in (200, 201):
                 raise RemoteError(response.status)
-            data = response.read(8193)
-            if len(data) > 8192:
+            data = response.read(max_response + 1)
+            if len(data) > max_response:
                 raise ValueError("Invalid Master response")
             return json.loads(data)
         finally:
@@ -100,6 +100,14 @@ class StoreClient:
                                             FROM network_assignment a JOIN stores s ON s.id=a.store_id"""))
         return {"address": self.master.address, "trust_sha256": self.master.fingerprint, "protocol_version": VERSION,
                 "assignment": assignment[0] if assignment else None, "bootstrap": "pending"}
+
+    def device_token(self):
+        with self.storage.read() as db:
+            runtime = db.execute("SELECT id FROM network_runtime").fetchone()[0]
+        pending = self.vault.load()
+        if not pending or pending.get("trust") != [self.master.address, self.master.fingerprint, runtime]:
+            raise ValueError("The device vault does not match this runtime and Master")
+        return pending["token"]
 
     def contact(self, actor, code=None):
         if not self.lock.acquire(blocking=False):

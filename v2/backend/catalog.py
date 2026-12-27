@@ -64,7 +64,7 @@ def create_customer(db, data, *, registered_at=None, identifier=None):
     return cid
 
 
-def catalog_router(storage):
+def catalog_router(storage, *, mode="standalone"):
     router = APIRouter(prefix="/api")
 
     @router.get("/products")
@@ -88,6 +88,8 @@ def catalog_router(storage):
         with storage.transaction() as db:
             actor = principal(db, request)
             owner(actor)
+            if mode == "store":
+                raise HTTPException(403, "Products are managed by the Master catalog")
             try:
                 pid = create_product(db, data)
             except sqlite3.IntegrityError:
@@ -100,6 +102,10 @@ def catalog_router(storage):
         with storage.transaction() as db:
             actor = principal(db, request)
             owner(actor)
+            if mode == "store":
+                raise HTTPException(403, "Products are managed by the Master catalog")
+            if mode == "master" and db.execute("SELECT sku FROM products WHERE id=?", (product_id,)).fetchone() not in (None, (data.sku,)):
+                raise HTTPException(409, "Master SKU identifiers cannot be renamed")
             try:
                 changed = db.execute("""UPDATE products SET sku=?, name=?, category=?, cost_minor=?,
                                          price_minor=?, active=? WHERE id=?""",
@@ -136,6 +142,8 @@ def catalog_router(storage):
         with storage.transaction() as db:
             actor = principal(db, request)
             owner(actor)
+            if mode != "standalone":
+                raise HTTPException(403, "Network sales use guest checkout")
             cid = create_customer(db, data)
             audit(db, "customer.created", actor.id, cid)
         return {"id": cid}
@@ -145,6 +153,8 @@ def catalog_router(storage):
         with storage.transaction() as db:
             actor = principal(db, request)
             owner(actor)
+            if mode != "standalone":
+                raise HTTPException(403, "Network sales use guest checkout")
             changed = db.execute("UPDATE customers SET name=?, contact=?, active=? WHERE id=?",
                                  (data.name, data.contact, data.active, customer_id)).rowcount
             if not changed:

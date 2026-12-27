@@ -3,7 +3,7 @@ from datetime import date
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import Field
 
 from .accounts import Input, StoreId
@@ -89,7 +89,7 @@ def post(db, store, actor, data, *, recorded_at=None, identifier=None):
     return oid
 
 
-def reverse(db, store, order, actor, data, *, recorded_at=None, identifier=None):
+def reverse(db, store, order, actor, data, *, recorded_at=None, identifier=None, historical_cost=False):
     actor.require("orders.reverse", store)
     if db.execute("SELECT 1 FROM orders WHERE id=? AND store_id=?", (order, store)).fetchone() is None:
         raise HTTPException(404, "Order not found")
@@ -101,8 +101,9 @@ def reverse(db, store, order, actor, data, *, recorded_at=None, identifier=None)
     rid = identifier or uuid4().hex
     db.execute("""INSERT INTO order_reversals(id,order_id,actor_id,reason,reversed_at)
                   VALUES (?,?,?,?,coalesce(?,CURRENT_TIMESTAMP))""", (rid, order, actor.id, data.reason, recorded_at))
-    for pid, qty in db.execute("SELECT product_id,quantity FROM order_items WHERE order_id=?", (order,)).fetchall():
-        movement(db, store, pid, qty, "reversal", data.reason, rid, actor.id, order=order, recorded_at=recorded_at)
+    for pid, qty, cost in db.execute("SELECT product_id,quantity,cost_minor FROM order_items WHERE order_id=?", (order,)).fetchall():
+        movement(db, store, pid, qty, "reversal", data.reason, rid, actor.id, order=order,
+                 recorded_at=recorded_at, unit_cost_minor=cost if historical_cost else None)
     audit(db, "order.reversed", actor.id, order)
     event(db, "order.reversed", store, order=order, recorded_at=recorded_at)
     return rid
@@ -119,8 +120,9 @@ def detail(db, actor, store, order):
     return {**header[0], "items": items}
 
 
-def orders_router(storage):
-    router = APIRouter(prefix="/api/stores/{store_id}/orders")
+def orders_router(storage, store_sync=None):
+    router = APIRouter(prefix="/api/stores/{store_id}/orders",
+                       dependencies=[Depends(store_sync.require_ready)] if store_sync else [])
 
     @router.get("")
     def history(store_id: StoreId, request: Request, q: Search = "", reversed: bool | None = None,
@@ -153,6 +155,8 @@ def orders_router(storage):
 
     @router.post("", status_code=201)
     def post_order(store_id: StoreId, data: Order, request: Request):
+        if store_sync:
+            raise HTTPException(403, "Use paid POS checkout on the Store")
         with storage.transaction() as db:
             actor = principal(db, request)
             result = detail(db, actor, store_id, post(db, store_id, actor, data))
@@ -162,7 +166,11 @@ def orders_router(storage):
     def cancel(store_id: StoreId, order_id: StoreId, data: Cancel, request: Request):
         with storage.transaction() as db:
             actor = principal(db, request)
-            reverse(db, store_id, order_id, actor, data)
+            reverse(db, store_id, order_id, actor, data, historical_cost=store_sync is not None)
+            if store_sync:
+                from .sync_store import queue_reversal
+
+                queue_reversal(db, order_id)
             result = detail(db, actor, store_id, order_id)
         return result
 

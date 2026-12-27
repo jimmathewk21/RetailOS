@@ -9,6 +9,7 @@ export type ReportingDates = { start: string; end: string };
 export type Identity = {
   enrollment_required: boolean; workspace: "live" | "synthetic"; workspace_dates: ReportingDates | null;
   runtime: "standalone" | "master" | "store";
+  store_ready: boolean;
   user: (Omit<User, "enabled"> & { permissions: string[] }) | null;
 };
 

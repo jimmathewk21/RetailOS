@@ -1,7 +1,7 @@
 import json
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import Field, StringConstraints, model_validator
 
 from .accounts import Input, StoreId
@@ -102,8 +102,9 @@ def receipt(db, store, identifier):
            FROM order_items WHERE order_id=? ORDER BY sku,product_id""", (identifier,)))}
 
 
-def pos_router(storage):
-    router = APIRouter(prefix="/api/stores/{store_id}/pos")
+def pos_router(storage, store_sync=None):
+    router = APIRouter(prefix="/api/stores/{store_id}/pos",
+                       dependencies=[Depends(store_sync.require_ready)] if store_sync else [])
 
     @router.get("/products")
     def products(store_id: StoreId, request: Request, q: Search = "", category: Search = "",
@@ -133,7 +134,15 @@ def pos_router(storage):
     @router.post("/checkout", status_code=201)
     def commit(store_id: StoreId, data: Checkout, request: Request):
         with storage.transaction() as db:
-            order_id = checkout(db, store_id, principal(db, request), data)
+            actor = principal(db, request)
+            if store_sync and data.customer_id:
+                actor.require("retail.write", store_id)
+                raise HTTPException(422, "Network checkout supports guest sales")
+            order_id = checkout(db, store_id, actor, data)
+            if store_sync:
+                from .sync_store import queue_sale
+
+                queue_sale(db, order_id)
             return receipt(db, store_id, order_id)
 
     @router.get("/receipts/{order_id}")
