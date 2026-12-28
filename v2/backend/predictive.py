@@ -1,6 +1,7 @@
 import json
 import logging
 import threading
+from time import perf_counter
 from datetime import timedelta
 from decimal import Decimal, ROUND_CEILING
 from typing import Annotated
@@ -12,12 +13,14 @@ from pydantic import Field, model_validator
 from .accounts import Input, StoreId
 from .auth import audit, principal
 from .catalog import owner, rows
-from .predictive_features import age_days, load_snapshot
-from .predictive_models import HORIZONS, anomalies, known, train_forecast, train_risk
+from .predictive_features import age_days, load_snapshot, synthetic_stores
+from .predictive_models import FOREST_DEPTH, FOREST_SEED, FOREST_TREES, HORIZONS, anomalies, known, train_forecast, train_risk
 
 
 log = logging.getLogger("retailos")
-ALGORITHM = 1
+ALGORITHM = 2
+MODEL_CONFIGURATION = {"feature_schema": 2, "forest_seed": FOREST_SEED, "trees": FOREST_TREES,
+                       "max_depth": FOREST_DEPTH, "horizons": HORIZONS}
 
 
 class Training(Input):
@@ -31,13 +34,15 @@ class Training(Input):
         return self
 
 
-def recommend(pair, daily, settings, risk):
+def recommend(pair, daily, settings, risk, *, validation_mae=None):
     lead = settings.lead_days
     safety = settings.safety_days
     target = sum(Decimal(str(value)) for value in daily[:lead + safety])
     stock = pair["stock"]
-    quantity = max(0, int(target.to_integral_value(rounding=ROUND_CEILING)) - stock)
     rate = sum(Decimal(str(value)) for value in daily[:lead]) / lead
+    if rate:
+        target = max(target, Decimal(pair.get("threshold", 0)))
+    quantity = max(0, min(1_000_000, int(target.to_integral_value(rounding=ROUND_CEILING)) - stock))
     coverage = round(float(stock / rate), 2) if rate else None
     return {
         "quantity": quantity, "estimated_minor": quantity * pair["cost_minor"],
@@ -45,8 +50,9 @@ def recommend(pair, daily, settings, risk):
                                               else "planned" if quantity else "none"),
         "lead_days": lead, "safety_days": safety, "stock": stock,
         "target_units": float(target),
-        "explanation": "Target covers forecast demand during configured lead time and extra safety days. "
-                       "Inbound purchase quantities are unavailable and excluded. Cost uses the published unit cost.",
+        "validation_mae_units": validation_mae,
+        "explanation": "Target covers forecast demand during assumed lead time and safety days, with the stock threshold "
+                       "as a floor when demand is expected. Error is historical validation MAE in units per day.",
     }
 
 
@@ -57,6 +63,11 @@ def train_pair(pair, settings):
                       and "daily" in forecasts[str(h)]), None)
     short = forecasts["7"].get("daily")
     risk = train_risk(days, pair["stock"], sum(short[:3]) if short else None)
+    monthly = forecasts["30"].get("daily")
+    monthly_demand = sum(monthly) if monthly else None
+    cover = round(30 * pair["stock"] / monthly_demand, 2) if monthly_demand else None
+    excess = ("unavailable" if monthly_demand is None else
+              "review" if pair["stock"] > pair["threshold"] and (cover is None or cover > 60) else "normal")
     info = {k: v for k, v in pair.items() if k != "days"}
     info.update({
         "data_start": days[0].date.isoformat(), "data_end": days[-1].date.isoformat(),
@@ -65,8 +76,14 @@ def train_pair(pair, settings):
         "unknown_stock_days": sum(d.stocked_out is None for d in days),
         "stockout_days": sum(d.stocked_out is True for d in days),
         "forecasts": forecasts, "risk": risk, "anomalies": anomalies(days),
+        "observations": [{"date": d.date.isoformat(), "sold": d.sold, "demand_usable": d.demand is not None,
+                          "observed_unit_minor": round(d.observed_revenue / d.sold) if d.observed_revenue is not None and d.sold else None}
+                         for d in days[-30:]],
+        "excess": {"state": excess, "coverage_days": cover, "review_threshold_days": 60,
+                   "days_since_receipt": pair.get("days_since_receipt")},
     })
-    advice = recommend(pair, candidate["daily"], settings, risk["level"]) if candidate else None
+    advice = recommend(pair, candidate["daily"], settings, risk["level"],
+                       validation_mae=candidate.get("selection_mae")) if candidate else None
     if advice is not None:
         advice["method"] = candidate["method"]
         advice["forecast_state"] = candidate["state"]
@@ -74,8 +91,10 @@ def train_pair(pair, settings):
 
 
 class Trainer:
-    def __init__(self, storage):
+    def __init__(self, storage, *, network=False, synthetic_end=None):
         self.storage = storage
+        self.network = network
+        self.synthetic_end = synthetic_end
         self._guard = threading.Lock()
         self.thread = None
 
@@ -96,7 +115,8 @@ class Trainer:
                 owner(actor)
                 if self.thread and self.thread.is_alive():
                     raise HTTPException(409, "A training run is already active")
-                checkpoint = target.execute("SELECT source_id,source_revision,published_at FROM publication_checkpoint").fetchone()
+                checkpoint = target.execute("""SELECT source_id,source_revision,published_at FROM publication_checkpoint
+                                               WHERE (?=false OR projection_version=2)""", [self.network]).fetchone()
                 current = db.execute("SELECT id,revision FROM analytical_source").fetchone()
                 if not checkpoint or checkpoint[:2] != current:
                     raise HTTPException(409, "Publish the current warehouse before training")
@@ -131,9 +151,10 @@ class Trainer:
                           WHERE id=?""", (reason, run))
 
     def run(self, run, checkpoint, settings):
+        started = perf_counter()
         try:
             with self.storage.analytical_read() as target, self.storage.read() as db:
-                snapshot = load_snapshot(target, db)
+                snapshot = load_snapshot(target, db, network=self.network, synthetic_end=self.synthetic_end)
             if not snapshot or (snapshot["source_id"], snapshot["revision"]) != checkpoint:
                 self.fail(run, "Published input changed before training could start. Retry on the latest snapshot.")
                 return
@@ -149,7 +170,9 @@ class Trainer:
                                   error='Operational data changed during training. Publish and retry.' WHERE id=?""",
                                (run,))
                     return
+                elapsed = round(perf_counter() - started, 3)
                 for payload, advice in series:
+                    payload["training_seconds"] = elapsed
                     key = run, payload["store_id"], payload["product_id"]
                     db.execute("INSERT INTO predictive_series VALUES (?,?,?,?)",
                                (*key, json.dumps(payload, allow_nan=False)))
@@ -192,6 +215,7 @@ def predictive_router(storage, trainer):
             series = []
             if active and active[0]["source_id"] == source[0]:
                 run = active[0]
+                demo_stores = synthetic_stores(db)
                 products = rows(db.execute(f"""SELECT DISTINCT p.id,p.name,p.sku FROM predictive_series s
                                              JOIN products p ON p.id=s.product_id
                                              WHERE s.run_id=? {scope_sql} AND (? IS NULL OR s.store_id=?)
@@ -202,7 +226,19 @@ def predictive_router(storage, trainer):
                                             AND (? IS NULL OR s.product_id=?)""",
                                       [run["id"], *filters, store, store, product, product]):
                     payload = json.loads(row[0])
+                    payload["synthetic"] = payload["synthetic"] or payload["store_id"] in demo_stores
                     payload["advice"] = {"id": row[1], **json.loads(row[2])} if row[1] else None
+                    if payload["advice"] and run["algorithm"] >= 2:
+                        advice = payload["advice"]
+                        inbound = db.execute("""SELECT coalesce(sum(quantity),0) FROM purchase_orders
+                            WHERE store_id=? AND product_id=? AND status='open'""",
+                                             (payload["store_id"], payload["product_id"])).fetchone()[0]
+                        advice["inbound"] = None if trainer.network else inbound
+                        if not trainer.network:
+                            advice["quantity"] = max(0, min(1_000_000,
+                                int(Decimal(str(advice["target_units"])).to_integral_value(rounding=ROUND_CEILING))
+                                - advice["stock"] - inbound))
+                            advice["estimated_minor"] = advice["quantity"] * payload["cost_minor"]
                     for forecast in payload["forecasts"].values():
                         forecast.pop("coefficients", None)
                     payload["risk"].pop("model", None)
@@ -211,12 +247,15 @@ def predictive_router(storage, trainer):
                 run = None
             dirty = not checkpoint or checkpoint[:2] != source
             aged = bool(checkpoint and age_days(checkpoint[2]) > 0)
-            stale = bool(run and (dirty or aged or run["source_revision"] != checkpoint[1]))
+            stale = bool(run and (dirty or aged or run["source_revision"] != checkpoint[1]
+                                  or run["algorithm"] != ALGORITHM))
             return {
                 "published_at": checkpoint[2] if checkpoint and checkpoint[0] == source[0] else None,
                 "pending": dirty, "stale": stale, "source_aged": aged,
                 "latest": latest[0] if latest else None, "stores": stores, "products": products,
-                "model": {k: run[k] for k in ("id", "algorithm", "finished_at", "published_at", "limited")} if run else None,
+                "model": ({**{k: run[k] for k in ("id", "algorithm", "finished_at", "published_at", "limited")},
+                           "settings": json.loads(run["settings"]),
+                           "configuration": MODEL_CONFIGURATION if run["algorithm"] == ALGORITHM else None} if run else None),
                 "series": sorted(series, key=lambda item: (
                     {"high": 0, "medium": 1, "low": 2, "unavailable": 3}[item["risk"]["level"]],
                     -(item["risk"]["score"] or 0), item["store"], item["product"],

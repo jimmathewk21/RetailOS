@@ -5,7 +5,18 @@ export const roleName: Record<Role, string> = {
 };
 export type Store = { id: string; name: string; code: string; city: string; region: string; active: number | boolean };
 export type User = { id: string; username: string; roles: Role[]; store_ids: string[]; enabled: boolean };
-export type Identity = { enrollment_required: boolean; user: (Omit<User, "enabled"> & { permissions: string[] }) | null };
+export type ReportingDates = { start: string; end: string };
+export type Identity = {
+  enrollment_required: boolean; workspace: "live" | "synthetic"; workspace_dates: ReportingDates | null;
+  runtime: "standalone" | "master" | "store";
+  store_setup: { address: string; fingerprint: string } | null;
+  store_ready: boolean;
+  user: (Omit<User, "enabled"> & { permissions: string[] }) | null;
+};
+
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
 
 export async function api<T>(path: string, method = "GET", data?: object, timeout = 8000): Promise<T> {
   const body = data instanceof Blob ? { headers: { "Content-Type": "text/csv" }, body: data }
@@ -19,7 +30,7 @@ export async function api<T>(path: string, method = "GET", data?: object, timeou
     if (response.status === 401 && !path.startsWith("/auth/")) {
       window.dispatchEvent(new Event("retailos-session-ended"));
     }
-    throw new Error(result.error?.message || "RetailOS could not complete the request.");
+    throw new ApiError(response.status, result.error?.message || "RetailOS could not complete the request.");
   }
   return result;
 }

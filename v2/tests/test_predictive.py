@@ -32,6 +32,7 @@ class TemporalTests(unittest.TestCase):
         before, _ = forecast("lag_ridge", history[:55], 7)
         changed = history[:55] + self.days(25, lambda _: 100)
         self.assertEqual(forecast("lag_ridge", changed[:55], 7)[0], before)
+        self.assertEqual(forecast("small_forest", changed[:55], 7)[0], forecast("small_forest", history[:55], 7)[0])
         self.assertEqual(errors([0, 0], [1, 1]), {"samples": 2, "mae": 1.0, "rmse": 1.0, "wape": None})
 
     def test_baselines_and_observed_labels(self):
@@ -41,6 +42,10 @@ class TemporalTests(unittest.TestCase):
         self.assertEqual(selected["method"], "seasonal_naive")
         self.assertEqual(selected["holdout"]["seasonal_naive"]["mae"], 0)
         self.assertGreater(selected["holdout"]["moving_average"]["mae"], 0)
+        self.assertEqual(len(selected["daily"]), 30)
+        self.assertIn("historical_average", selected["holdout"])
+        self.assertIn("small_forest", selected["holdout"])
+        self.assertLess(selected["validation_dates"][-1], selected["holdout_dates"][0])
         self.assertEqual(train_forecast(days[:15], 7)["state"], "fallback")
         self.assertEqual(train_forecast(days[:15], 14)["state"], "unavailable")
         self.assertEqual(train_forecast(self.days(60, lambda _: None), 7)["state"], "unavailable")
@@ -159,5 +164,5 @@ class PredictiveRuntime(unittest.TestCase):
             for pair in report["series"]:
                 forecast = pair["forecasts"]["7"]
                 if forecast["state"] == "evaluated":
-                    print(pair["store"], "usable", pair["usable_days"], "7-day heldout",
-                          forecast["method"], forecast["holdout"], "risk", pair["risk"]["holdout"])
+                    print(pair["store"], "usable", pair["usable_days"], "training_seconds", pair["training_seconds"],
+                          "7-day heldout", forecast["method"], forecast["holdout"], "risk", pair["risk"]["holdout"])

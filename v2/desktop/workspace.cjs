@@ -29,7 +29,9 @@ function startBackend(onFailure, desktopKey) {
     env.RETAILOS_PORT = "0";
     env.RETAILOS_DIAGNOSTICS = "1";
   }
-  backend = spawn(path.join(root, python), ["-B", "-m", "backend", "--managed"], {
+  const args = ["-B", "-m", "backend", "--managed"];
+  if (process.argv.includes("--live-workspace")) args.push("--live-workspace");
+  backend = spawn(path.join(root, python), args, {
     cwd: root, windowsHide: true, stdio: ["pipe", "pipe", "inherit"],
     env,
   });

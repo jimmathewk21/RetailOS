@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="RetailOS">
+  <rect width="64" height="64" rx="14" fill="#10243B"/>
+  <polygon points="15,50 15,14 36,14 44,19 44,31 38,36 47,50 37,50 28,36 24,36 24,50" fill="#FFFFFF"/>
+  <polygon points="24,22 34,22 36,24 36,28 34,30 24,30" fill="#10243B"/>
+  <polygon points="39,35 48,27 48,17 52,17 52,29 43,37" fill="#2DD4BF"/>
+  <circle cx="50" cy="15" r="5" fill="#2DD4BF"/>
+  <circle cx="49" cy="51" r="5" fill="#2DD4BF"/>
+</svg>

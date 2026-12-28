@@ -12,7 +12,7 @@ npm.cmd start
 
 Setup installs wheels into `.venv`, installs the npm lock with lifecycle scripts disabled, downloads the matching Electron binary with the package's bundled checksums, and compiles the React UI. Setup requires internet access. Subsequent launches use local files. Close the window to shut down, or run `npm.cmd run stop` from another terminal in `v2`. After editing the UI, run `npm.cmd run build` and relaunch. The installable release is scheduled for H.
 
-On the first launch, create the owner account with a unique username and a password of at least 12 characters. Open **Stores** to manage locations and **Users** to assign accounts a role and store access. Use **Account** to change your password.
+For a fresh Standalone or Master account, provision the workspace's owner setup code before launch. Choose a unique username and a password of at least 12 characters. Open **Stores** to manage locations and **Users** to assign accounts a role and store access. Use **Account** to change your password. [RC2 owner setup](STAGE_P.md#preview-installation-and-owner-setup)
 
 For a demonstration, start in a dedicated data directory by setting `RETAILOS_DATA_DIR` to an absolute path before `npm.cmd start`. Sign in as owner, then select **Overview → Load demonstration data**. This explicitly adds one synthetic store, three products, one customer and 30 total units of opening stock. A second invocation leaves the data as it is.
 
@@ -25,6 +25,8 @@ To run diagnostics without Electron, use `.\.venv\Scripts\python.exe -m backend`
 
 ## Windows distribution
 
+The 2.1 preview configuration gives the installer a separate app identity and uses explicit launch profiles and dedicated data directories. [Preview setup and qualification](STAGE_R.md)
+
 From the prepared `v2` build environment, run `npm.cmd run build:windows`. Electron Builder packages the application entry points in ASAR, includes the compiled React renderer and a hash-verified CPython 3.14.11 x64 embeddable runtime, then builds an unsigned per-user NSIS installer. The build stages only backend Python modules and locked runtime wheels. V2's Python dependency lock and the original application's locks remain unchanged. The installer build dependencies are pinned in V2's npm lock.
 
 The app runs from its installed resources with a direct, loopback-only bundled backend and a per-launch desktop key. It uses `%LOCALAPPDATA%\RetailOS\v2` for business data, with `desktop-profile` for Electron state. The developer and packaged launches use the same default business database path. Close the running app before using another launcher or upgrading. The installer keeps this data directory and does not require system Python or Node.js. The app disables production DevTools and unused Electron fuses and validates the ASAR archive at load. Startup and shutdown events are in `desktop-profile\desktop.log`, and backend events are in `backend.log` under the workspace.
@@ -36,6 +38,10 @@ The verified installer is `v2/release-builds/20261223-091518-c5ee7622/artifacts/
 The post-build npm audit reported zero findings with development dependencies omitted. The full lock retained seven high and one low build-only reports involving minimatch, plist and their dependents. The packaged ASAR contains only the launcher and its package manifest. The Windows build uses pinned tar, semver and minimatch updates where applicable. Electron is itself bundled despite being a build dependency. The checked stable release is Electron 45.8.2 with Chromium 156.0.8078.159 and Node.js 24.24.0. Package advisory results cover reported package versions and provide no assurance against defects in the browser or native runtimes. [Electron release details](https://releases.electronjs.org/release/v45.8.2)
 
 ## Runtime and ownership
+
+The network branch adds opt-in Master and Store runtimes with separate local database directories. Standalone remains the default. Master enrolls scoped devices over a dedicated TLS listener and publishes versioned catalogs. Bootstrapped Stores use local POS and inventory offline. Schema 11 adds catalog revisions and transactional delivery ledgers. Master reconciles accepted events into its operational database and publishes the derived warehouse. [Master–Store architecture](NETWORK_ARCHITECTURE.md)
+
+Master Network shows device contact, transaction delivery and warehouse publication separately. Owners can drill into accepted Store stock and payments. Master Overview and Analytics use the published warehouse, including Store-scoped filters and exports. Store Overview shows readiness, local synchronization progress and errors. [N3 workflows and verification](STAGE_N3.md)
 
 ```mermaid
 flowchart LR
@@ -80,6 +86,8 @@ The desktop boundary assumes a trusted OS account. Other software with equivalen
 
 ## Retail operations
 
+The **Orders** workspace includes the Point of Sale. The cashier requests a stock-checked quote, then records one cash, UPI or card payment. POS checkout revalidates prices and quantities and writes the payment with the order and stock ledger in one SQLite transaction. History and printable receipts use persisted sale details. [Cashier workflow and checkout contracts](STAGE_U3.md)
+
 **Products**, **Stores** and **Customers** provide owner catalog management. **Inventory** shows balances, low-stock thresholds and movement history. **Orders** lets authorized users post one or more items, choose a customer or anonymous sale and view posted order details. Owners and assigned managers can record whole-order reversals. A reversal restores the original quantities even if a catalog record is now inactive.
 
 | Operation | Owner | Store Manager | Staff | Analyst |
@@ -96,9 +104,13 @@ Orders use integer INR minor units. Products supply the authoritative selling pr
 
 Clients supply a request ID for order posting and manual stock changes. Repeating the same store, request ID and normalized input returns the original record. Reusing the ID with different input returns a conflict. The desktop keeps the retry key for the current form and unchanged input. Order reversals are unique per order.
 
+In **Inventory**, choose an authorized store, then search by SKU or product name and apply category, status and sort filters. The overview totals describe all recorded balances at that store. The table pages through the filtered results. **View details** opens product movement history and compares on-hand quantity with the sum of recorded ledger movements. **Receive or adjust stock** opens the existing movement and threshold forms for owners and assigned managers in active stores. [Inventory workspace details](STAGE_U2A.md#inventory)
+
 Version 1 of `retail_events` references the SQLite store and either a posted/reversed order or a manual inventory movement. Order events link to sale/reversal movements via `order_id`. Retail writes stay in SQLite.
 
 ## Data Hub
+
+Owners can use **Synthetic retail data** to preview, generate and publish a reproducible retail dataset. The generator writes to managed sandbox databases and creates an independent owner account. Use the Data Hub switch and restart RetailOS to enter or leave the sandbox. The shell displays its mode, and the backend separates its data, authentication and permitted modules. [Generator workflow and limits](STAGE_U2B.md)
 
 Sign in as owner and open **Data Hub**. Choose a dataset and UTF-8 comma-delimited CSV, then select **Preview file**. Review the row outcomes and select **Confirm import** to apply valid records. **Synchronize warehouse** publishes the latest consistent SQLite snapshot. Both actions, import history, quarantine and global publication status are owner-only in the backend.
 
@@ -131,7 +143,9 @@ Parquet, historical sales backfill, and a full historical dimension audit trail 
 
 ## Analytics
 
-Open **Analytics** as owner, manager or analyst. Managers and analysts see only their assigned stores. Staff have no access. Date ranges are inclusive UTC days, limited to 366 days. Apply store, city, product, category and ranking filters together. The backend authorizes the store selection and applies the scope before aggregating DuckDB facts. One writer lock keeps a report and its publication checkpoint consistent. Reload fetches the latest published snapshot. Owners can publish pending changes from the dashboard.
+The U1 Executive Dashboard reads the existing authorized analytics snapshot. Its sales period and store filter apply to sales, while inventory summarizes the latest publication for that store scope. Decision activity loads independently through the scoped decision and notification endpoints. [Dashboard implementation and verification](STAGE_U1.md)
+
+Open **Analytics** as owner, manager or analyst. Managers and analysts see only their assigned stores. Staff have no access. Under **Report filters**, apply store, city, product, category and ranking filters together. Date ranges are inclusive UTC days, limited to 366 days. The report states the dates covered by the publication and flags pending updates. The backend authorizes the store selection and applies the scope before aggregating DuckDB facts. One writer lock keeps a report and its publication checkpoint consistent. Reload fetches the latest snapshot, and owners can publish pending changes. CSV downloads contain the displayed rows of a single drill-down table and the report scope. [Analytics workspace details](STAGE_U2A.md#analytics)
 
 | KPI | Definition |
 |---|---|
@@ -151,6 +165,8 @@ Verification reconciled ₹32.30 net revenue, ₹13.00 cost, ₹19.30 gross prof
 
 ## Predictive intelligence
 
+Stage M compares a bounded random forest and lagged ridge with three baselines using chronological rolling origins. Master trains against reconciled Store facts. Store runtimes have no model training endpoint. [Stage M methods and results](STAGE_M.md)
+
 Open **AI** as owner, manager or analyst. Managers and analysts see only assigned-store artifacts. Owners alone can seed, publish or train. To demonstrate the full workflow, use a disposable data directory, choose **Load predictive demo**, **Publish predictive source**, then **Train models**. The repeat-safe demo simulates 175 days of retail activity for each of two store-product series through the existing order and inventory services. Simulated latent demand varies by calendar and has occasional spikes. A sale is limited by available stock, and future stockout labels come from the realized movement ledger. The synthetic fixture establishes no real-world accuracy.
 
 Stage F is accepted for the demonstration release. Its evaluation is confined to the documented synthetic data and observed availability; it does not establish real-world forecast or stockout accuracy.
@@ -168,6 +184,8 @@ One explicit background worker trains from a consistent DuckDB snapshot and rele
 Recorded synthetic seven-day holdouts used five origins per series. Coast had 174 usable days and 35 target-day errors. Its selected seasonal-naive model recorded MAE 1.6857 units, RMSE 4.8902 and WAPE 29.21%, versus MAE 3.3367 for moving average and 2.2663 for ridge. Hill had 104 usable days and 20 target-day errors. Seasonal naive recorded MAE 0.4750, RMSE 0.7796 and WAPE 10.67%. Its stockout holdout had 36 positives in 51 outcomes, with precision 100%, recall 83.33% and F1 90.91%. Coast had no positive holdout labels and used the stock-coverage rule. The synthetic fixture fixes the relative demand and replenishment phases so the approval demo has enough observable data across install dates.
 
 ## Decision Centre
+
+Stage D adds an Intelligence view with advisory, human approval and owner-governed autonomous review tasks. Master runs local review workflows without writing Store inventory or procurement transactions. Schema 12 adds scoped intelligence decisions, policy, audit history and task receipts. [Stage D safeguards and workflow](STAGE_D.md)
 
 Owners and store managers can propose, review and execute replenishments and receive or cancel open purchase orders. Managers are restricted to assigned stores. Transfer proposals, approvals and execution require owner authority. Managers and analysts can view a transfer and its notifications only if assigned to both stores. Analysts have read-only business access and can mark their own notifications read. Staff have no Decision Centre access. Only owners manage suppliers or automation.
 
@@ -191,6 +209,8 @@ Owner-enabled automation is off by default and uses a 300-second interval until 
 For a disposable demonstration, load, publish and train the **AI** demo first. In **Decision Centre → Automation**, set the proposal quantity limit to two units so the first receipt leaves unmet demand. Add a synthetic supplier, create a Hill replenishment proposal, approve it with a reason and explicitly execute it. The execution receipt shows zero inventory change. In **Purchase orders**, receive both units and check the ledger reference. Return to **AI** to publish and train again. Open a Hill **Immediate internal transfer** from Coast, approve and execute it as owner, then publish from **Data Hub**. Verify that Hill increased by two, Coast decreased by two and combined stock stayed constant. The AI demo loader is repeat-safe; existing evaluated, approved and executed records remain in history.
 
 ## Workspace recovery
+
+Schema 13 adds WhatsApp policy, protected recipient numbers, a durable outbox and delivery history. A Standalone restore preserves that history and requires new consent and verification before the worker can dispatch. [Notification delivery and recovery](STAGE_W.md)
 
 After first enrollment, an owner can open **Account → Offline owner recovery**, enter the current password and save the generated credential offline. Each owner can have one 256-bit random credential at a time. The database stores its SHA-256 digest. **Recover owner account** on the sign-in screen resets only the active owner who issued that credential, consumes it, revokes that owner's sessions and records the recovery in the audit log. Existing databases gain the feature through schema 8 and require an authenticated owner to issue a credential. There is no fallback if all owner passwords and previously issued credentials are lost.
 

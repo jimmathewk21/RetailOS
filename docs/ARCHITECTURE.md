@@ -1,4 +1,6 @@
-# RetailOS Architecture
+# Original RetailOS architecture
+
+This records the archived hackathon application. See the [V2 architecture](development/V2_ARCHITECTURE.md) for the current desktop product and the [historical guide](HACKATHON_README.md) for the original checkout.
 
 End-to-end data flow, from raw source files through to the dashboards and
 API consumers. This reflects what the code in this repo actually does, not

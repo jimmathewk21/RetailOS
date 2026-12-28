@@ -6,7 +6,8 @@ export type Product = { id: string; sku: string; name: string; category: string;
 export type Customer = { id: string; name: string; active: number; contact?: string; registered_at?: string };
 export type Stock = { product_id: string; sku: string; name: string; active: number; quantity: number; threshold: number };
 export type Movement = { id: string; sku: string; name: string; kind: string; quantity: number; balance_after: number; reason: string; reference: string; username: string; recorded_at: string };
-export type Order = { id: string; customer_name: string | null; total_minor: number; posted_at: string; username: string; reversal_id: string | null; reversal_reason: string | null; reversed_at: string | null };
+export type PaymentMethod = "cash" | "upi" | "card";
+export type Order = { id: string; customer_name: string | null; total_minor: number; posted_at: string; username: string; reversal_id: string | null; reversal_reason: string | null; reversed_at: string | null; payment_method: PaymentMethod | null };
 export type OrderDetail = Order & { items: { product_id: string; sku: string; name: string; quantity: number; price_minor: number; cost_minor?: number; total_minor: number }[] };
 
 const currency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
@@ -23,19 +24,27 @@ export function minor(value: string) {
   return cents;
 }
 
-export function useData<T>(url: string | null, revision = 0) {
+export function useData<T>(url: string | null, revision = 0, refreshMs = 0) {
   const [loaded, setLoaded] = useState<{ url: string; revision: number; data?: T; error?: string }>();
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     if (!url) return;
     let active = true;
-    api<T>(url).then(data => {
-      if (active) setLoaded({ url, revision, data });
-    }).catch(err => {
-      if (active) setLoaded({ url, revision, error: err instanceof Error ? err.message : "Could not load data." });
-    });
-    return () => { active = false; };
-  }, [url, revision, retry]);
+    let busy = false;
+    async function load() {
+      if (busy || !url) return;
+      busy = true;
+      try {
+        const data = await api<T>(url);
+        if (active) setLoaded({ url, revision, data });
+      } catch (err) {
+        if (active) setLoaded({ url, revision, error: err instanceof Error ? err.message : "Could not load data." });
+      } finally { busy = false; }
+    }
+    void load();
+    const timer = refreshMs ? window.setInterval(load, refreshMs) : null;
+    return () => { active = false; if (timer !== null) window.clearInterval(timer); };
+  }, [url, revision, retry, refreshMs]);
   const result = loaded?.url === url && loaded?.revision === revision ? loaded : undefined;
   return { ...result, retry: () => { setLoaded(undefined); setRetry(retry + 1); } };
 }

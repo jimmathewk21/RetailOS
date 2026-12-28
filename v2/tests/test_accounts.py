@@ -13,7 +13,8 @@ from backend import storage
 from backend.auth import Principal, digest, matches
 from backend.storage import MIGRATIONS, Storage
 from starlette.exceptions import HTTPException
-from test_foundation import running
+from backend.owner_setup import FILENAME, write_verifier
+from test_foundation import SETUP_SECRET, running
 
 
 PASSWORD = "Synthetic account password!"
@@ -42,6 +43,8 @@ class Client:
             return response.status, response.read(), {name.lower(): value for name, value in response.getheaders()}
 
     def call(self, path, method="GET", data=None, *, key=True, origin=None):
+        if path == '/auth/enroll' and data is not None and 'enrollment_code' not in data:
+            data = {'setup_secret': SETUP_SECRET, **data}
         status, body, headers = self.raw(path, method, json.dumps(data) if data is not None else None,
                                          key=key, origin=origin,
                                          headers={"Content-Type": "application/json"} if data is not None else {})
@@ -71,6 +74,7 @@ class AccountTests(unittest.TestCase):
             with old.transaction() as db:
                 db.execute("INSERT INTO audit_events(id, action) VALUES ('legacy', 'retained')")
             old.close()
+        write_verifier(self.directory, 'standalone', SETUP_SECRET)
         with self.server() as port:
             clients = [Client(port, self.key) for _ in range(2)]
             with ThreadPoolExecutor(2) as pool:
@@ -95,6 +99,34 @@ class AccountTests(unittest.TestCase):
             client = Client(port, self.key)
             self.assertFalse(client.call("/auth/state")[1]["enrollment_required"])
             self.assertEqual(self.login(client, "OWNER"), 200)
+
+    def test_owner_setup_requires_provisioned_secret_and_limits_attempts(self):
+        with running(self.directory, provision=False, RETAILOS_DESKTOP_KEY=self.key) as port:
+            client = Client(port, self.key)
+            self.assertEqual(self.enroll(client)[0], 403)
+        write_verifier(self.directory, 'standalone', SETUP_SECRET)
+        self.assertNotIn(SETUP_SECRET.encode(), (self.directory / FILENAME).read_bytes())
+        with self.server() as port:
+            client = Client(port, self.key)
+            credentials = {'username': 'owner', 'password': PASSWORD}
+            status, response, _ = client.raw('/auth/enroll', 'POST', json.dumps(credentials),
+                                             headers={'Content-Type': 'application/json'})
+            self.assertEqual(status, 403)
+            self.assertNotIn(SETUP_SECRET.encode(), response)
+            self.assertEqual(client.call('/auth/enroll', 'POST', credentials, key=False)[0], 403)
+            self.assertEqual(client.call('/auth/enroll', 'POST', credentials, origin='http://localhost')[0], 403)
+            for _ in range(4):
+                status, response, _ = client.call('/auth/enroll', 'POST', {**credentials, 'setup_secret': 'invalid-fixture'})
+                self.assertEqual(status, 403)
+                self.assertNotIn('invalid-fixture', json.dumps(response))
+            self.assertEqual(self.enroll(client)[0], 429)
+            with Storage(self.directory).read() as db:
+                self.assertEqual(db.execute('SELECT COUNT(*) FROM users').fetchone()[0], 0)
+        with self.server() as port:
+            client = Client(port, self.key)
+            self.assertEqual(self.enroll(client)[0], 201)
+            self.assertEqual(self.enroll(client, 'other-owner')[0], 409)
+            self.assertFalse((self.directory / FILENAME).exists())
 
     def test_password_logout_expiry_and_rate_limit(self):
         with self.server() as port:

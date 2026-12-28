@@ -1,6 +1,6 @@
 # RetailOS 2.0 project status
 
-RetailOS V2 targets a functional, installable Windows desktop application by December 30, 2026, with December 31 reserved for emergencies. New implementation lives under `v2/` on `retailos-v2`. The annotated `retailos-v2-baseline` tag preserves the original prototype at `18c919f1eaa9525678d90260af0f70e568f66400`.
+RetailOS V2 is the Windows desktop application under `v2/`. The consolidation branch is `retailos-final-polish`. The annotated `retailos-v2-baseline` tag preserves the original prototype at `18c919f1eaa9525678d90260af0f70e568f66400`.
 
 | Stage | Status | Deliverable |
 |---|---|---|
@@ -22,6 +22,19 @@ RetailOS V2 targets a functional, installable Windows desktop application by Dec
 | H.1 | Verified | [Local security, Stage G upgrade, account recovery and backups](V2_ARCHITECTURE.md#workspace-recovery) |
 | H.2 | Verified on the build laptop | [Standalone Windows x64 packaging and installer](V2_ARCHITECTURE.md#windows-distribution) |
 | H.3 | Verified locally, pending owner acceptance | [Integrated acceptance and Windows 2.0.0 release candidate](WINDOWS_RELEASE.md#verification-and-performance) |
+| U1 | Verified locally, pending owner acceptance | [Application shell and executive dashboard](STAGE_U1.md) |
+| U2A | Verified locally, pending owner acceptance | [Inventory and advanced analytics workspaces](STAGE_U2A.md) |
+| U2B | Verified locally, pending owner acceptance | [Isolated synthetic retail data generator](STAGE_U2B.md) |
+| U3 | Verified locally, pending owner acceptance | [Point of sale, checkout and receipts](STAGE_U3.md) |
+| N1 | Verified locally, pending owner acceptance | [Master–Store runtimes and secure enrollment](STAGE_N1.md) |
+| N2 | Verified locally, pending owner acceptance | [Offline Store operations and durable synchronization](STAGE_N2.md) |
+| N3 | Verified locally, pending owner acceptance | [Network operations workspace and consolidated reporting](STAGE_N3.md) |
+| M | Verified locally, pending owner acceptance | [Retail forecasting and inventory risk](STAGE_M.md) |
+| D | Verified locally, pending owner acceptance | [Policy-governed decision intelligence](STAGE_D.md) |
+| W | Simulation and adapter mocks verified locally | [WhatsApp notifications and consent](STAGE_W.md) |
+| R | Locally qualified release candidate, pending owner acceptance | [Windows 2.1.0-rc.1 Preview installation and qualification](STAGE_R.md) |
+| P | RC2 built and packaged runtimes verified. Installer acceptance pending | [Final product polish and release status](STAGE_P.md) |
+| P2 | Repository consolidation | [Removal manifest and publication plan](STAGE_P2.md) |
 
 The accelerated plan supersedes standalone 0E.7–0E.9. Stage H is the final accelerated stage. Advanced optimization, WhatsApp, conversational AI, macOS packaging and enterprise infrastructure are deferred.
 

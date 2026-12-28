@@ -10,6 +10,10 @@ from .data_schema import DATA_MIGRATION
 from .retail_schema import RETAIL_MIGRATION
 from .predictive_schema import PREDICTIVE_MIGRATION
 from .decision_schema import DECISION_MIGRATION
+from .network_schema import NETWORK_MIGRATION
+from .sync_schema import SYNC_MIGRATION
+from .intelligence_schema import INTELLIGENCE_MIGRATION
+from .notification_schema import NOTIFICATION_MIGRATION
 
 
 # Each entry is an immutable, ordered migration, applied in one transaction.
@@ -65,7 +69,39 @@ MIGRATIONS = (
                restore_id TEXT NOT NULL
            ) STRICT""",
     ),
+    (
+        """CREATE TABLE order_payments (
+               order_id TEXT PRIMARY KEY NOT NULL REFERENCES orders(id),
+               method TEXT NOT NULL CHECK(method IN ('cash','upi','card')),
+               amount_minor INTEGER NOT NULL CHECK(amount_minor>=0),
+               tendered_minor INTEGER,
+               change_minor INTEGER,
+               reference TEXT,
+               store_name TEXT NOT NULL,
+               store_code TEXT NOT NULL,
+               cashier_name TEXT NOT NULL,
+               checkout_payload TEXT NOT NULL,
+               CHECK((method='cash' AND tendered_minor IS NOT NULL AND change_minor IS NOT NULL
+                      AND tendered_minor>=amount_minor AND change_minor=tendered_minor-amount_minor AND reference IS NULL)
+                  OR (method IN ('upi','card') AND tendered_minor IS NULL AND change_minor IS NULL))
+           ) STRICT""",
+        "CREATE INDEX order_history_by_payment ON order_payments(method,order_id)",
+    ),
+    NETWORK_MIGRATION,
+    SYNC_MIGRATION,
+    INTELLIGENCE_MIGRATION,
+    NOTIFICATION_MIGRATION,
 )
+
+
+def migrate(db):
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if version > len(MIGRATIONS):
+        raise RuntimeError("Operational schema requires a newer RetailOS version")
+    for index, migration in enumerate(MIGRATIONS[version:], start=version + 1):
+        for statement in migration:
+            db.execute(statement)
+        db.execute(f"PRAGMA user_version = {index}")
 
 
 class Storage:
@@ -101,7 +137,7 @@ class Storage:
             db.execute("BEGIN")
             yield db
 
-    def open(self):
+    def open(self, initialize=None):
         self.directory.mkdir(parents=True, exist_ok=True)
         # The persistent writer handle also excludes a second backend process.
         with self._lock:
@@ -110,13 +146,9 @@ class Storage:
             with closing(self._connect(create=True)) as db:
                 db.execute("PRAGMA journal_mode = WAL")
             with self.transaction() as db:
-                version = db.execute("PRAGMA user_version").fetchone()[0]
-                if version > len(MIGRATIONS):
-                    raise RuntimeError("Operational schema requires a newer RetailOS version")
-                for index, migration in enumerate(MIGRATIONS[version:], start=version + 1):
-                    for statement in migration:
-                        db.execute(statement)
-                    db.execute(f"PRAGMA user_version = {index}")
+                migrate(db)
+                if initialize:
+                    initialize(db)
             self.check()
         except BaseException:
             self.close()

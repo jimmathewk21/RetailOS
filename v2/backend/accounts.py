@@ -1,5 +1,6 @@
 import secrets
 import sqlite3
+from threading import Lock
 from typing import Annotated, Literal
 from uuid import uuid4
 
@@ -8,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from .auth import (COOKIE, AttemptLimit, add_user, audit, clear_cookie, digest, drop_sessions,
                    enrolled, hash_password, issue_session, matches, principal, session_cookie)
+from .owner_setup import FILENAME, read_verifier
 
 
 Username = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]{3,64}$")]
@@ -29,6 +31,12 @@ class Credentials(Input):
 class NewAccount(Input):
     username: Username
     password: NewPassword
+
+
+class OwnerSetup(NewAccount):
+    setup_secret: Password | None = None
+    enrollment_code: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{43}$")] | None = None
+    trust_confirmed: bool = False
 
 
 class Access(Input):
@@ -77,11 +85,25 @@ def set_access(db, user_id, data):
     db.executemany("INSERT INTO user_stores VALUES (?, ?)", ((user_id, store) for store in stores))
 
 
-def accounts_router(storage):
+def accounts_router(storage, workspace_mode="live", workspace_dates=None, runtime_mode="standalone", store_client=None):
     router = APIRouter(prefix="/api")
     limit = AttemptLimit()
     recovery_limit = AttemptLimit(maximum=5)
+    setup_limit = AttemptLimit(maximum=5, seconds=300)
+    setup_lock = Lock()
     dummy_hash = hash_password(secrets.token_urlsafe(32))
+
+    def assigned_store(db):
+        row = db.execute("SELECT store_id FROM network_assignment").fetchone()
+        return row[0] if row else None
+
+    def set_local_access(db, user_id, data):
+        if runtime_mode == "store":
+            assigned = assigned_store(db)
+            expected = set() if data.role == "owner" else {assigned}
+            if assigned is None or set(data.store_ids) != expected:
+                raise HTTPException(403, "Local users must be scoped to the enrolled Store")
+        set_access(db, user_id, data)
 
     @router.get("/auth/state")
     def state(request: Request):
@@ -92,24 +114,57 @@ def accounts_router(storage):
                 if exc.status_code != 401:
                     raise
                 user = None
-            return {"enrollment_required": not enrolled(db), "user": user}
+            enrollment_required = not enrolled(db)
+            return {"enrollment_required": enrollment_required, "user": user, "workspace": workspace_mode,
+                    "workspace_dates": workspace_dates if user else None, "runtime": runtime_mode,
+                    "store_setup": {"address": store_client.master.address, "fingerprint": store_client.master.fingerprint}
+                    if store_client and enrollment_required else None,
+                    "store_ready": bool(user and runtime_mode == "store" and assigned_store(db) and
+                                        db.execute("SELECT catalog_revision FROM sync_state").fetchone()[0])}
 
     @router.post("/auth/enroll", status_code=201)
-    def enroll(data: NewAccount, response: Response):
-        with storage.read() as db:
-            if enrolled(db):
-                raise HTTPException(409, "Owner enrollment is already complete")
-        encoded = hash_password(data.password)
-        with storage.transaction() as db:
-            if enrolled(db):
-                raise HTTPException(409, "Owner enrollment is already complete")
-            if db.execute("SELECT 1 FROM users WHERE username = ?", (data.username,)).fetchone():
-                raise HTTPException(409, "This username is already in use")
-            user_id = add_user(db, data.username, encoded)
-            db.execute("INSERT INTO user_roles VALUES (?, 'owner')", (user_id,))
-            db.execute("INSERT INTO owner_enrollment(singleton) VALUES (1)")
-            audit(db, "owner.enrolled", user_id, user_id)
-            token = issue_session(db, user_id)
+    def enroll(data: OwnerSetup, response: Response):
+        if not setup_lock.acquire(blocking=False):
+            raise HTTPException(409, "Another owner setup attempt is in progress")
+        try:
+            with storage.read() as db:
+                if enrolled(db):
+                    raise HTTPException(409, "Owner enrollment is already complete")
+                if db.execute("SELECT 1 FROM users WHERE username = ?", (data.username,)).fetchone():
+                    raise HTTPException(409, "This username is already in use")
+            setup_limit.reserve()
+            if store_client:
+                if data.setup_secret is not None:
+                    raise HTTPException(422, "Store setup uses a Master enrollment code")
+                if not data.enrollment_code or not data.trust_confirmed:
+                    raise HTTPException(403, "Verify the Master trust settings and enter its Store enrollment code")
+                assignment = store_client.status()["assignment"]
+                # A retry after a local failure authenticates the already enrolled device to the same Master.
+                store_client.contact(None, None if assignment else data.enrollment_code)
+            else:
+                verifier = read_verifier(storage.directory, runtime_mode) if workspace_mode == "live" else None
+                if verifier is None or not data.setup_secret or not matches(verifier, data.setup_secret):
+                    raise HTTPException(403, "Owner setup code was rejected. Check local provisioning.")
+                if data.enrollment_code or data.trust_confirmed:
+                    raise HTTPException(422, "Store enrollment is available only in the Store runtime")
+            encoded = hash_password(data.password)
+            with storage.transaction() as db:
+                if enrolled(db):
+                    raise HTTPException(409, "Owner enrollment is already complete")
+                if db.execute("SELECT 1 FROM users WHERE username = ?", (data.username,)).fetchone():
+                    raise HTTPException(409, "This username is already in use")
+                user_id = add_user(db, data.username, encoded)
+                db.execute("INSERT INTO user_roles VALUES (?, 'owner')", (user_id,))
+                db.execute("INSERT INTO owner_enrollment(singleton) VALUES (1)")
+                audit(db, "owner.enrolled", user_id, user_id)
+                token = issue_session(db, user_id)
+            if not store_client:
+                try:
+                    (storage.directory / FILENAME).unlink(missing_ok=True)
+                except OSError:
+                    pass  # The committed owner marker disables setup, even if local file cleanup fails.
+        finally:
+            setup_lock.release()
         session_cookie(response, token)
         return {"status": "signed_in"}
 
@@ -232,7 +287,7 @@ def accounts_router(storage):
             if db.execute("SELECT 1 FROM users WHERE username = ?", (data.username,)).fetchone():
                 raise HTTPException(409, "This username is already in use")
             user_id = add_user(db, data.username, encoded)
-            set_access(db, user_id, data)
+            set_local_access(db, user_id, data)
             audit(db, "user.created", actor.id, user_id)
         return {"id": user_id}
 
@@ -244,7 +299,7 @@ def accounts_router(storage):
             if not db.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone():
                 raise HTTPException(404, "User not found")
             db.execute("UPDATE users SET enabled = ? WHERE id = ?", (data.enabled, user_id))
-            set_access(db, user_id, data)
+            set_local_access(db, user_id, data)
             if not db.execute("""SELECT 1 FROM users u JOIN user_roles r ON r.user_id = u.id
                                   WHERE u.enabled = 1 AND r.role_id = 'owner'""").fetchone():
                 raise HTTPException(409, "Keep at least one active owner")
@@ -260,6 +315,8 @@ def accounts_router(storage):
         with storage.read() as db:
             actor = principal(db, request)
             scope = actor.store_scope("analytics.read" if "analyst" in actor.roles else "retail.read")
+            if runtime_mode == "store" and assigned_store(db) is None:
+                return []
             if scope is None:
                 rows = db.execute("SELECT id, code, name, city, region, active FROM stores ORDER BY code")
             else:
@@ -273,6 +330,8 @@ def accounts_router(storage):
         with storage.read() as db:
             actor = principal(db, request)
             actor.require("analytics.read" if "analyst" in actor.roles else "retail.read", store_id)
+            if runtime_mode == "store" and store_id != assigned_store(db):
+                raise HTTPException(403, "This runtime only serves its enrolled Store")
             row = db.execute("SELECT id, code, name, city, region, active FROM stores WHERE id = ?", (store_id,)).fetchone()
             if row is None:
                 raise HTTPException(404, "Store not found")
@@ -283,6 +342,8 @@ def accounts_router(storage):
         with storage.transaction() as db:
             actor = principal(db, request)
             actor.require("stores.manage")
+            if runtime_mode == "store":
+                raise HTTPException(403, "Store registration is managed by the Master")
             store_id = uuid4().hex
             try:
                 db.execute("INSERT INTO stores(id, code, name, city, region, active) VALUES (?, ?, ?, ?, ?, ?)",
@@ -297,6 +358,8 @@ def accounts_router(storage):
         with storage.transaction() as db:
             actor = principal(db, request)
             actor.require("stores.manage")
+            if runtime_mode == "store":
+                raise HTTPException(403, "Store configuration is managed by the Master")
             try:
                 changed = db.execute("UPDATE stores SET code=?, name=?, city=?, region=?, active=? WHERE id=?",
                                      (data.code, data.name, data.city, data.region, data.active, store_id)).rowcount

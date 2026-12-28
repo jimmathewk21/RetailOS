@@ -3,6 +3,7 @@ import json
 import os
 import queue
 import signal
+import secrets
 import socket
 import sqlite3
 import subprocess
@@ -15,15 +16,28 @@ from pathlib import Path
 from unittest.mock import patch
 
 from backend import storage
+from backend.auth import enrolled
 from backend.config import Settings
+from backend.owner_setup import FILENAME, write_verifier
 from backend.storage import MIGRATIONS, Storage
 
 
 ROOT = Path(__file__).resolve().parents[1]
+SETUP_SECRET = secrets.token_urlsafe(32)
 
 
 @contextmanager
-def running(directory, **overrides):
+def running(directory, *, provision=True, **overrides):
+    mode = overrides.get('RETAILOS_MODE', 'standalone')
+    if provision and mode != 'store' and not (directory / FILENAME).exists():
+        database = directory / 'operations.sqlite3'
+        needs_setup = True
+        if database.exists():
+            with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True)) as db:
+                needs_setup = not enrolled(db)
+        if needs_setup:
+            directory.mkdir(parents=True, exist_ok=True)
+            write_verifier(directory, mode, SETUP_SECRET)
     env = {**os.environ, "RETAILOS_DATA_DIR": str(directory), "RETAILOS_PORT": "0", **overrides}
     with subprocess.Popen([sys.executable, "-m", "backend", "--managed"], cwd=ROOT,
                           env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -100,6 +114,7 @@ class FoundationTests(unittest.TestCase):
 
     def test_unclean_backend_exit_reopens_committed_workspace(self):
         key = "synthetic-abrupt-exit-desktop-key-" * 2
+        write_verifier(self.directory, 'standalone', SETUP_SECRET)
         env = dict(os.environ, RETAILOS_DATA_DIR=str(self.directory), RETAILOS_PORT="0", RETAILOS_DESKTOP_KEY=key)
         with subprocess.Popen([sys.executable, "-m", "backend", "--managed"], cwd=ROOT,
                               env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as child:
@@ -112,7 +127,8 @@ class FoundationTests(unittest.TestCase):
                 port, server_pid = address["port"], address["pid"]
                 with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=4)) as conn:
                     conn.request("POST", "/api/auth/enroll",
-                                 json.dumps({"username": "owner", "password": "Synthetic recovery password!"}),
+                                 json.dumps({"username": "owner", "password": "Synthetic recovery password!",
+                                             "setup_secret": SETUP_SECRET}),
                                  {"X-RetailOS-Desktop": key, "Origin": f"http://127.0.0.1:{port}",
                                   "Content-Type": "application/json"})
                     self.assertEqual(conn.getresponse().status, 201)
