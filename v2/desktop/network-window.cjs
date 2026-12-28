@@ -43,11 +43,20 @@ async function verifyNetworkWindow(window, phase, captureView, downloadTo) {
     })()`);
     const isMaster = phase === "--network-master";
     const enrollOwner = phase !== "--network-store-restart" && phase !== "--network-store-revoked";
+    const enrollmentCode = phase === "--network-store" ? (await inputLines.next()).value : undefined;
+    if (phase === "--network-store" && !/^[A-Za-z0-9_-]{43}$/.test(enrollmentCode || "")) {
+      throw Error("Missing fixture enrollment code");
+    }
     await run(`
       await wait(() => document.querySelector('input[name=password]'));
       if (!text(${JSON.stringify(isMaster ? "Master runtime" : "Store runtime")})) throw Error("Missing runtime badge");
       fill("username", ${JSON.stringify(isMaster ? "network-owner" : "store-owner")});
       fill("password", ${JSON.stringify(process.env.RETAILOS_SMOKE_PASSWORD)});
+      if (${isMaster && enrollOwner}) fill("setupSecret", ${JSON.stringify("setup-" + process.env.RETAILOS_SMOKE_PASSWORD)});
+      if (${Boolean(enrollmentCode)}) {
+        fill("enrollmentCode", ${JSON.stringify(enrollmentCode)});
+        document.querySelector("[name=trustConfirmed]").checked = true;
+      }
       click(${JSON.stringify(enrollOwner ? "Create owner account" : "Sign in")});
       await wait(() => text("Workspace ready"));
     `);
@@ -157,14 +166,8 @@ async function verifyNetworkWindow(window, phase, captureView, downloadTo) {
       pipe.write("N1_REVOKED\n");
       if ((await inputLines.next()).value !== "stop") throw Error("Missing smoke shutdown command");
     } else if (phase === "--network-store") {
-      const { value: code } = await inputLines.next();
-      if (!/^[A-Za-z0-9_-]{43}$/.test(code || "")) throw Error("Missing fixture enrollment code");
       await run(`
-        await wait(() => document.querySelector("[name=deviceEnrollmentCode]"));
-        fill("deviceEnrollmentCode", ${JSON.stringify(code)});
-        document.querySelector(".operations-workspace input[type=checkbox]").checked = true;
-        click("Enroll Store device");
-        await wait(() => text("Authenticated connection verified") && text("Fixture West") && text("Sync now"));
+        await wait(() => text("Fixture West") && text("Sync now"));
         click("Sync now");
         await wait(() => text("Catalog and stock ready") && document.querySelector('[aria-label="Orders"]'));
         click("Orders");

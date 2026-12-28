@@ -12,7 +12,7 @@ npm.cmd start
 
 Setup installs wheels into `.venv`, installs the npm lock with lifecycle scripts disabled, downloads the matching Electron binary with the package's bundled checksums, and compiles the React UI. Setup requires internet access. Subsequent launches use local files. Close the window to shut down, or run `npm.cmd run stop` from another terminal in `v2`. After editing the UI, run `npm.cmd run build` and relaunch. The installable release is scheduled for H.
 
-On the first launch, create the owner account with a unique username and a password of at least 12 characters. Open **Stores** to manage locations and **Users** to assign accounts a role and store access. Use **Account** to change your password.
+For a fresh Standalone or Master account, provision the workspace's owner setup code before launch. Choose a unique username and a password of at least 12 characters. Open **Stores** to manage locations and **Users** to assign accounts a role and store access. Use **Account** to change your password. [RC2 owner setup](STAGE_P.md#preview-installation-and-owner-setup)
 
 For a demonstration, start in a dedicated data directory by setting `RETAILOS_DATA_DIR` to an absolute path before `npm.cmd start`. Sign in as owner, then select **Overview → Load demonstration data**. This explicitly adds one synthetic store, three products, one customer and 30 total units of opening stock. A second invocation leaves the data as it is.
 

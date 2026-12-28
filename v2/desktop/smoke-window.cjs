@@ -388,6 +388,7 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
     await waitFor(() => heading("Create the owner account"));
     fill("username", "desktop-owner");
     fill("password", password);
+    fill("setupSecret", ${JSON.stringify("setup-" + process.env.RETAILOS_SMOKE_PASSWORD)});
     click("Create owner account");
     await waitFor(ready);
     await waitFor(() => pageText("Awaiting first publication"));

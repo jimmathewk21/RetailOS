@@ -42,6 +42,7 @@ async function verifySynthetic(window, phase, captureView) {
       fill("username", username ?? (sandbox ? "sandbox-owner" : "desktop-primary"));
       fill("password", sandbox ? ${JSON.stringify(process.env.RETAILOS_SMOKE_SANDBOX_PASSWORD)}
         : ${JSON.stringify(process.env.RETAILOS_SMOKE_PASSWORD)});
+      if (enroll) fill("setupSecret", ${JSON.stringify("setup-" + process.env.RETAILOS_SMOKE_PASSWORD)});
       click(enroll ? "Create owner account" : "Sign in");
       await wait(() => text("Workspace ready") && document.querySelector(".app-header"));
       if (document.querySelector(".app-header").innerText.includes("Synthetic sandbox") !== sandbox) {

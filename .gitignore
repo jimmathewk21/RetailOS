@@ -62,6 +62,11 @@ logs/
 .mypy_cache/
 .cache/
 /v2/release-builds/
+*.dpapi
+owner-setup.json
+owner-setup.pending
+*.sqlite3-wal
+*.sqlite3-shm
 
 # ===============================
 # OS

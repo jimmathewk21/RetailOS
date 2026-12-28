@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import logo from "./retailos-logo.svg?no-inline";
 import { ChangePassword, Form, Login, ManageUsers, OwnerRecovery } from "./accounts";
 import { api, roleName } from "./api";
 import type { Identity, Store } from "./api";
@@ -124,13 +125,13 @@ function Workspace() {
   }, [Boolean(user), refresh]);
 
   if (!user) return <main className="signin-shell">
-    <div className="signin-scene"><div className="signin-brand"><span className="brand-mark" aria-hidden="true">R</span>
+    <div className="signin-scene"><div className="signin-brand"><img className="brand-mark" src={logo} alt="" />
       <span className="brand">RetailOS</span>{sandbox && <span className="stock-badge stock-low">Synthetic sandbox</span>}
       {distributed && <span className="stock-badge stock-in">{runtimeLabel} runtime</span>}</div>
-      <p>{sandbox ? "Fictional retail data" : "Retail management workspace"}</p></div>
+      <p>{sandbox ? "Fictional retail data" : "Connected. Intelligent. In Control."}</p></div>
     {error ? <section className="login"><article><p role="alert">{error}</p>
       <button onClick={refresh}>Try again</button></article></section>
-      : identity ? <Login enroll={identity.enrollment_required} refresh={refresh} notice={notice} />
+      : identity ? <Login enroll={identity.enrollment_required} storeSetup={identity.store_setup} refresh={refresh} notice={notice} />
         : <section className="login" role="status">Opening the workspace…</section>}
   </main>;
 
@@ -165,7 +166,7 @@ function Workspace() {
       <div className="header-location"><button className="sidebar-toggle" onClick={() => setCollapsed(value => !value)}
         aria-label={collapsed ? "Expand navigation" : "Collapse navigation"} aria-controls="workspace-navigation"
         aria-expanded={!collapsed}><Icon name="Menu" /></button>
-        <span className="brand-mark" aria-hidden="true">R</span><span className="brand">RetailOS</span>
+        <img className="brand-mark" src={logo} alt="" /><span className="brand">RetailOS</span>
         {sandbox && <span className="stock-badge stock-low">Synthetic sandbox</span>}
         {distributed && <span className="stock-badge stock-in">{runtimeLabel} runtime</span>}
         <span className="header-page">{!isStore && page === "Overview" && permission("analytics.read") ? "Executive dashboard" : page}</span>
@@ -175,6 +176,7 @@ function Workspace() {
     </header>
     <div className={collapsed ? "shell shell-collapsed" : "shell"}>
       <aside>
+        <img className="brand-mark sidebar-brand" src={logo} alt="RetailOS" />
         <nav id="workspace-navigation" aria-label="Workspace">{(distributed
           ? ["Overview", ...(owner ? ["Network", ...(isMaster ? ["Stores", "Products"] : []), "Users"] : []),
           ...(isStore && identity?.store_ready && (permission("retail.read") || permission("analytics.read")) ? ["Inventory", "Orders"] : []),

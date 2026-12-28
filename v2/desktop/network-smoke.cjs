@@ -7,6 +7,7 @@ const { tmpdir } = require("node:os");
 const path = require("node:path");
 const { createInterface } = require("node:readline");
 const { runElectron } = require("./run.cjs");
+const { provisionFixture } = require("./smoke-owner.cjs");
 
 async function freePort() {
   const server = net.createServer();
@@ -82,6 +83,7 @@ async function verifyNetworkDesktop() {
       "-days", "2", "-subj", "/CN=RetailOS smoke fixture", "-addext", "subjectAltName=IP:127.0.0.1"], { stdio: "ignore" });
     const port = await freePort();
     const password = randomBytes(32).toString("hex");
+    provisionFixture(path.join(dir, "master"), "master", password);
     const defaults = { RETAILOS_PORT: "0", RETAILOS_SMOKE_PASSWORD: password };
     const start = async (phase, options) => {
       const instance = await launch(phase, { ...defaults, ...options });

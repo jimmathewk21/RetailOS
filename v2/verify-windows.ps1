@@ -34,7 +34,8 @@ if ($Installer) {
         Where-Object { $_.DisplayName -eq $productDisplayName -or $_.DisplayName -like "$productDisplayName *" }
     $programs = [Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)
     $shortcut = Join-Path $programs "$productDisplayName.lnk"
-    if ($existing -or (Test-Path -LiteralPath $shortcut)) {
+    $desktopShortcut = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) "$productDisplayName.lnk"
+    if ($existing -or (Test-Path -LiteralPath $shortcut) -or (Test-Path -LiteralPath $desktopShortcut)) {
         throw 'An existing RetailOS installation or shortcut prevents a safe isolated installer test.'
     }
     $destination = Join-Path $work 'RetailOS installed'
@@ -57,6 +58,20 @@ if (-not (Test-Path -LiteralPath $python) -or
 
 $log = Join-Path $data 'desktop-profile/desktop.log'
 $password = [Guid]::NewGuid().ToString('N')
+$setupSecret = [Guid]::NewGuid().ToString('N')
+$requiresSetup = Test-Path -LiteralPath (Join-Path $appDirectory 'resources/runtime/backend/owner_setup.py')
+
+function Initialize-FixtureOwner([string]$path, [string]$mode) {
+    New-Item -ItemType Directory -Path $path -Force | Out-Null
+    $provision = @'
+import sys
+from pathlib import Path
+from backend.owner_setup import write_verifier
+write_verifier(Path(sys.argv[1]), sys.argv[2], sys.stdin.read().strip())
+'@
+    $setupSecret | & $python -B -c $provision $path $mode
+    if ($LASTEXITCODE -ne 0) { throw 'Could not provision the disposable owner setup verifier.' }
+}
 
 function Wait-Value([string]$Label, [scriptblock]$Read, [int]$Seconds = 25) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -164,6 +179,7 @@ function Measure-Business($Window) {
 }
 
 function Test-Launch([bool]$Fresh) {
+    if ($Fresh -and $requiresSetup) { Initialize-FixtureOwner $data 'standalone' }
     $startInfo = [Diagnostics.ProcessStartInfo]::new($Executable, '--force-renderer-accessibility')
     $startInfo.WorkingDirectory = $work
     $startInfo.UseShellExecute = $false
@@ -211,7 +227,15 @@ function Test-Launch([bool]$Fresh) {
         }
         Set-Field $window 'Username' 'packaged-owner'
         Set-Field $window 'Password' $password
-        if ($Fresh) { Press-Button $window 'Create owner account' }
+        if ($Fresh) {
+            if ($requiresSetup) {
+                Set-Field $window 'Owner setup code' 'wrong-fixture-code'
+                Press-Button $window 'Create owner account'
+                Wait-Value 'incorrect owner setup code rejected' { Find-Like $window '^Owner setup code was rejected\.' } | Out-Null
+                Set-Field $window 'Owner setup code' $setupSecret
+            }
+            Press-Button $window 'Create owner account'
+        }
         else { Press-Button $window 'Sign in' }
         Wait-Value 'signed-in overview' { Find-Element $window 'Check connection' ([Windows.Automation.ControlType]::Button) } | Out-Null
         if ($Fresh) {
@@ -259,6 +283,12 @@ function Test-Launch([bool]$Fresh) {
 $bytes = (Get-ChildItem -LiteralPath $appDirectory -File -Recurse | Measure-Object -Property Length -Sum).Sum
 . (Join-Path $PSScriptRoot 'verify-network-windows.ps1')
 try {
+    if ($installed -and $Preview) {
+        if ((Test-Path -LiteralPath $desktopShortcut) -or
+            (Get-CimInstance Win32_Process -Filter "Name='RetailOS.exe'" | Where-Object ExecutablePath -eq $Executable)) {
+            throw 'Silent Preview installation created a desktop shortcut or launched the app.'
+        }
+    }
     if ($Preview) {
         $runtimePath = Join-Path $appDirectory 'resources/runtime'
         $unexpected = @(Get-ChildItem -LiteralPath $runtimePath -File -Recurse -Force | Where-Object {

@@ -131,7 +131,7 @@ def create_app(settings: Settings, workspace=None):
                   openapi_url=None)
     app.state.storage = storage
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1"])
-    app.include_router(accounts_router(storage, workspace.mode, dates, settings.mode))
+    app.include_router(accounts_router(storage, workspace.mode, dates, settings.mode, store))
     if notifications:
         app.include_router(notifications_router(storage, notifications))
     if master:

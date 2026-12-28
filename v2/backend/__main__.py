@@ -11,6 +11,7 @@ import uvicorn
 
 from .app import create_app, event
 from .config import Settings
+from .owner_setup import provision
 from .synthetic_workspace import Workspace
 
 
@@ -26,11 +27,18 @@ def main():
     parser = argparse.ArgumentParser(description="Run the local RetailOS backend")
     parser.add_argument("--managed", action="store_true", help="stop when the owner closes stdin")
     parser.add_argument("--live-workspace", action="store_true", help="open the primary workspace sign-in")
+    parser.add_argument("--provision-owner", action="store_true", help="provision owner setup in the closed workspace")
+    parser.add_argument("--demo-code", action="store_true", help="permit a shorter code in a disposable demo workspace")
     args = parser.parse_args()
+    if args.demo_code and not args.provision_owner:
+        parser.error('--demo-code requires --provision-owner')
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     settings = Settings.from_env()
     workspace = Workspace(settings.data_dir, force_live=args.live_workspace)
     with workspace.lock():
+        if args.provision_owner:
+            provision(settings, demo=args.demo_code)
+            return 0
         if settings.mode == "standalone":
             workspace.select()
         return serve(args, settings, workspace)

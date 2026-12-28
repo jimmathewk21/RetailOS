@@ -182,7 +182,7 @@ class SynchronizationTests(unittest.TestCase):
             master = self.owner(master_process.enter_context(self.runtime("Master", self.master_settings)), "network-owner")
             a_port = a_process.enter_context(self.runtime("Store-A", self.store_settings))
             b_port = b_process.enter_context(self.runtime("Store-B", self.store_settings))
-            a, b = self.owner(a_port, "owner-a"), self.owner(b_port, "owner-b")
+            a, b = Client(a_port, self.key), Client(b_port, self.key)
             shop_a, shop_b = [self.call(master, "/stores", "POST", {"name": "Fictional " + code, "code": code}, 201)["id"]
                               for code in ("A", "B")]
             products = [{"sku": sku, "name": sku, "category": "Fictional goods", "price_minor": price, "cost_minor": cost}
@@ -197,9 +197,10 @@ class SynchronizationTests(unittest.TestCase):
             self.assertEqual(publish(shop_a, [(tea, 5), (soap, 3)])["revision"], 1)
             self.assertEqual(publish(shop_b, [(rice, 8)])["revision"], 1)
             boot_started = time.perf_counter()
-            for shop, client in ((shop_a, a), (shop_b, b)):
+            for shop, client, username in ((shop_a, a, "owner-a"), (shop_b, b, "owner-b")):
                 code = self.call(master, f"/network/stores/{shop}/enrollments", "POST", expected=201)["code"]
-                self.call(client, "/network/enroll", "POST", {"code": code})
+                self.call(client, "/auth/enroll", "POST", {"username": username, "password": PASSWORD,
+                          "enrollment_code": code, "trust_confirmed": True}, 201)
                 self.call(client, "/network/sync", "POST")
                 self.synced(client, revision=1, acknowledged=1)
                 self.call(client, "/network/sync", "POST")

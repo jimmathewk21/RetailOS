@@ -55,8 +55,11 @@ function Save-Evidence($window, [string]$name) {
     } finally { $graphics.Dispose(); $bitmap.Dispose() }
 }
 
-function Start-NetworkApp([string]$dataPath, [hashtable]$configuration, [bool]$fresh) {
+function Start-NetworkApp([string]$dataPath, [hashtable]$configuration, [bool]$fresh, [string]$enrollment) {
     New-Item -ItemType Directory -Path $dataPath -Force | Out-Null
+    if ($fresh -and $requiresSetup -and $configuration.RETAILOS_MODE -eq 'master') {
+        Initialize-FixtureOwner $dataPath 'master'
+    }
     $desktopLog = Join-Path $dataPath 'desktop-profile/desktop.log'
     $previous = if (Test-Path -LiteralPath $desktopLog) { @(Get-Content -LiteralPath $desktopLog).Count } else { 0 }
     $options = [Diagnostics.ProcessStartInfo]::new($Executable, '--force-renderer-accessibility')
@@ -92,9 +95,23 @@ function Start-NetworkApp([string]$dataPath, [hashtable]$configuration, [bool]$f
     }
     Set-Field $instance.Window 'Username' 'packaged-network-owner'
     Set-Field $instance.Window 'Password' $password
-    if ($fresh) { Press-Button $instance.Window 'Create owner account' } else { Press-Button $instance.Window 'Sign in' }
+    if ($fresh) {
+        if ($requiresSetup) {
+            if ($configuration.RETAILOS_MODE -eq 'store') { Set-Enrollment $instance.Window $enrollment }
+            else { Set-Field $instance.Window 'Owner setup code' $setupSecret }
+        }
+        Press-Button $instance.Window 'Create owner account'
+    } else { Press-Button $instance.Window 'Sign in' }
     Wait-Value 'network owner workspace' { Find-Element $instance.Window 'Sign out' $control::Button } | Out-Null
     return $instance
+}
+
+function Set-Enrollment($window, [string]$enrollment) {
+    Set-Field $window 'Enrollment code' $enrollment
+    $check = Wait-Value 'trust confirmation' {
+        Find-Element $window 'I verified the Master address and CA fingerprint with the owner.' $control::CheckBox
+    }
+    $check.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
 }
 
 function Stop-NetworkApp($instance) {
@@ -174,11 +191,11 @@ function Test-InstalledNetwork {
             $codeNode = Wait-Value 'temporary enrollment code' { Find-Like $window '^[A-Za-z0-9_-]{43}$' }
             $enrollment = $codeNode.Current.Name
             Press-Button $window 'Hide enrollment code'
-            $shop = Start-NetworkApp (Join-Path $root $code) $storeConfig $true
-            Set-Field $shop.Window 'Enrollment code' $enrollment
-            $check = Wait-Value 'trust confirmation' { Find-Element $shop.Window 'I verified the Master address and CA fingerprint with the owner.' $control::CheckBox }
-            $check.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
-            Press-Button $shop.Window 'Enroll Store device'
+            $shop = Start-NetworkApp (Join-Path $root $code) $storeConfig $true $enrollment
+            if (-not $requiresSetup) {
+                Set-Enrollment $shop.Window $enrollment
+                Press-Button $shop.Window 'Enroll Store device'
+            }
             Press-Button $shop.Window 'Sync now'
             Wait-Value "bootstrapped $code" { Find-Element $shop.Window 'Catalog and stock ready. Checkout and inventory work offline.' $control::Text } | Out-Null
             if (-not (Test-Path -LiteralPath (Join-Path $shop.Data 'network-device.dpapi'))) { throw 'Missing protected Store key.' }

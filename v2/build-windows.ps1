@@ -6,34 +6,68 @@ if (-not [Environment]::Is64BitOperatingSystem -or (node -p 'process.arch') -ne 
 
 function New-RetailOSIcon([string]$Destination) {
     Add-Type -AssemblyName System.Drawing
-    $bitmap = [Drawing.Bitmap]::new(256, 256)
-    $canvas = [Drawing.Graphics]::FromImage($bitmap)
-    $pixels = [IO.MemoryStream]::new()
-    $font = [Drawing.Font]::new('Segoe UI', 154, [Drawing.FontStyle]::Bold, [Drawing.GraphicsUnit]::Pixel)
-    $alignment = [Drawing.StringFormat]::new()
-    try {
-        $canvas.Clear([Drawing.Color]::FromArgb(21, 65, 51))
-        $canvas.TextRenderingHint = [Drawing.Text.TextRenderingHint]::AntiAliasGridFit
-        $alignment.Alignment = [Drawing.StringAlignment]::Center
-        $alignment.LineAlignment = [Drawing.StringAlignment]::Center
-        $canvas.DrawString('R', $font, [Drawing.Brushes]::White,
-            [Drawing.RectangleF]::new(0, 0, 256, 256), $alignment)
-        $bitmap.Save($pixels, [Drawing.Imaging.ImageFormat]::Png)
-        $icon = [IO.BinaryWriter]::new([IO.File]::Open($Destination, [IO.FileMode]::CreateNew))
+    [xml]$logo = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'ui/src/retailos-logo.svg') -Raw
+    $frames = foreach ($size in @(16, 24, 32, 48, 64, 128, 256)) {
+        $bitmap = [Drawing.Bitmap]::new($size, $size)
+        $canvas = [Drawing.Graphics]::FromImage($bitmap)
+        $pixels = [IO.MemoryStream]::new()
         try {
-            # ICO header and one 256x256 PNG entry.
-            $icon.Write([byte[]]@(0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 32, 0))
-            $icon.Write([int]$pixels.Length)
-            $icon.Write([int]22)
-            $icon.Write($pixels.ToArray())
-        } finally { $icon.Dispose() }
-    } finally {
-        $alignment.Dispose()
-        $font.Dispose()
-        $pixels.Dispose()
-        $canvas.Dispose()
-        $bitmap.Dispose()
+            $canvas.SmoothingMode = [Drawing.Drawing2D.SmoothingMode]::AntiAlias
+            $canvas.ScaleTransform($size / 64.0, $size / 64.0)
+            foreach ($shape in $logo.DocumentElement.ChildNodes) {
+                $brush = [Drawing.SolidBrush]::new([Drawing.ColorTranslator]::FromHtml($shape.fill))
+                try {
+                    switch ($shape.LocalName) {
+                        'rect' {
+                            $outline = [Drawing.Drawing2D.GraphicsPath]::new()
+                            $diameter = 2 * [int]$shape.rx
+                            $edge = [int]$shape.width - $diameter
+                            try {
+                                $outline.AddArc(0, 0, $diameter, $diameter, 180, 90)
+                                $outline.AddArc($edge, 0, $diameter, $diameter, 270, 90)
+                                $outline.AddArc($edge, $edge, $diameter, $diameter, 0, 90)
+                                $outline.AddArc(0, $edge, $diameter, $diameter, 90, 90)
+                                $outline.CloseFigure()
+                                $canvas.FillPath($brush, $outline)
+                            } finally { $outline.Dispose() }
+                        }
+                        'polygon' {
+                            $points = foreach ($pair in ($shape.points -split ' ')) {
+                                $coordinate = $pair.Split(',')
+                                [Drawing.Point]::new([int]$coordinate[0], [int]$coordinate[1])
+                            }
+                            $canvas.FillPolygon($brush, [Drawing.Point[]]$points)
+                        }
+                        'circle' {
+                            $r = [int]$shape.r
+                            $canvas.FillEllipse($brush, ([int]$shape.cx - $r), ([int]$shape.cy - $r), (2 * $r), (2 * $r))
+                        }
+                        default { throw 'Unexpected shape in the RetailOS logo' }
+                    }
+                } finally { $brush.Dispose() }
+            }
+            $bitmap.Save($pixels, [Drawing.Imaging.ImageFormat]::Png)
+            [pscustomobject]@{ Size = ($size % 256); Png = $pixels.ToArray() }
+        } finally {
+            $pixels.Dispose()
+            $canvas.Dispose()
+            $bitmap.Dispose()
+        }
     }
+    $icon = [IO.BinaryWriter]::new([IO.File]::Open($Destination, [IO.FileMode]::CreateNew))
+    try {
+        $icon.Write([uint16]0)
+        $icon.Write([uint16]1)
+        $icon.Write([uint16]$frames.Count)
+        $offset = 6 + 16 * $frames.Count
+        foreach ($frame in $frames) {
+            $icon.Write([byte[]]@($frame.Size, $frame.Size, 0, 0, 1, 0, 32, 0))
+            $icon.Write([int]$frame.Png.Length)
+            $icon.Write([int]$offset)
+            $offset += $frame.Png.Length
+        }
+        foreach ($frame in $frames) { $icon.Write([byte[]]$frame.Png) }
+    } finally { $icon.Dispose() }
 }
 
 $pythonVersion = '3.14.11'

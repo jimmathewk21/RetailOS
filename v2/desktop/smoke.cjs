@@ -6,6 +6,7 @@ const { runElectron } = require("./run.cjs");
 const assert = require("node:assert/strict");
 const { randomBytes } = require("node:crypto");
 const { verifyNetworkDesktop } = require("./network-smoke.cjs");
+const { provisionFixture } = require("./smoke-owner.cjs");
 
 async function verify(dir, password, phase) {
   const child = runElectron([path.join(__dirname, "smoke-window.cjs"), phase], {
@@ -34,6 +35,7 @@ async function verifyLaunches(phases, message) {
   const dir = mkdtempSync(path.join(tmpdir(), "retailos-smoke-"));
   try {
     const password = randomBytes(32).toString("hex");
+    provisionFixture(dir, "standalone", password);
     for (const phase of phases) await verify(dir, password, phase);
     console.log(message);
   } finally {

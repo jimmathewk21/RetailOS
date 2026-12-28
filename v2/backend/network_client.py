@@ -164,7 +164,7 @@ class StoreClient:
                 db.execute("INSERT INTO network_assignment VALUES (1,?,?,?,?,?)",
                            (assignment.organization_id, assignment.organization_name, assignment.master_id,
                             assignment.store_id, assignment.device_id))
-                audit(db, "network.store_enrolled", actor.id, assignment.device_id)
+                audit(db, "network.store_enrolled", actor.id if actor else None, assignment.device_id)
             else:
                 db.execute("UPDATE stores SET code=?,name=?,city=?,region=? WHERE id=?",
                            (display.code, display.name, display.city, display.region, assignment.store_id))

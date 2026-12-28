@@ -3,6 +3,14 @@ const { mkdirSync } = require("node:fs");
 const path = require("node:path");
 const { launch } = require("./workspace.cjs");
 
+if (process.platform === "win32") app.setAppUserModelId("io.retailos.desktop.preview");
+
+const workspaceArgument = process.argv.find(argument => argument.startsWith("--workspace="));
+if (app.isPackaged && workspaceArgument) {
+  process.env.RETAILOS_DATA_DIR = workspaceArgument.slice("--workspace=".length);
+  process.env.RETAILOS_MODE = "standalone";
+  delete process.env.RETAILOS_WHATSAPP_LIVE;
+}
 const networkMode = ["master", "store"].includes(process.env.RETAILOS_MODE);
 if (networkMode && !process.env.RETAILOS_DATA_DIR) {
   fatal(new Error("Master and Store require a dedicated RETAILOS_DATA_DIR."));

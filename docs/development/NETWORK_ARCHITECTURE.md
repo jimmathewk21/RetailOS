@@ -8,6 +8,8 @@ Every process owns local SQLite and DuckDB files, with an exclusive workspace lo
 
 ## Identities and enrollment
 
+In RC2 a new Master requires a locally provisioned owner setup code. A fresh Store uses a Master-issued code, verified TLS settings and locally chosen credentials. Existing accounts keep their sign-in flow. [RC2 setup](STAGE_P.md#preview-installation-and-owner-setup)
+
 The Master allocates an organization UUID and runtime UUID. It uses existing store UUIDs as organization-scoped store identifiers. Each Store has its own runtime UUID and distinct locally enrolled user IDs. Master associates a device UUID with an organization, store and Store runtime at redemption. Master registers eligible active stores through its local owner interface. Only the owner can issue, cancel or revoke credentials.
 
 Enrollment codes have 256 random bits and expire after 10 minutes. Issuing a replacement cancels any prior unused code for that store. The Master stores token digests and redeems once under a SQLite write transaction. One store and one runtime can each bind one device in N1. Revocation denies the next authenticated call. Replacement and key rotation are intentional future workflows pending safe treatment of unsynchronized transactions. Revocation cannot erase or control a disconnected Store database.

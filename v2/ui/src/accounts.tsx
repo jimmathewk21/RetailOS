@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { api, roleName, roles } from "./api";
-import type { Role, Store, User } from "./api";
+import type { Identity, Role, Store, User } from "./api";
 
 export function Form({ children, onSave, submit, message }: {
   children?: ReactNode; onSave: (data: FormData) => Promise<void>; submit: string; message?: string;
@@ -33,8 +33,8 @@ export function Form({ children, onSave, submit, message }: {
   </form>;
 }
 
-export function Login({ enroll, refresh, notice }: {
-  enroll: boolean; refresh: () => Promise<void>; notice: string;
+export function Login({ enroll, storeSetup, refresh, notice }: {
+  enroll: boolean; storeSetup: Identity["store_setup"]; refresh: () => Promise<void>; notice: string;
 }) {
   const [recover, setRecover] = useState(false);
   const [recovered, setRecovered] = useState(false);
@@ -60,10 +60,13 @@ export function Login({ enroll, refresh, notice }: {
       <h1>{enroll ? "Create the owner account" : "Sign in"}</h1>
       {notice && <p role="status">{notice}</p>}
       {recovered && <p role="status">Password reset. Sign in with the replacement password.</p>}
-      {enroll && <p>Choose a username and a password with at least 12 characters.</p>}
+      {enroll && <p>{storeSetup ? "Choose credentials for this Store and enter its Master enrollment code."
+        : "Enter the setup code provisioned for this workspace. Choose a password with at least 12 characters."}</p>}
       <Form key={String(enroll)} submit={enroll ? "Create owner account" : "Sign in"} onSave={async data => {
         await api(enroll ? "/auth/enroll" : "/auth/login", "POST", {
           username: data.get("username"), password: data.get("password"),
+          ...(enroll && !storeSetup ? { setup_secret: data.get("setupSecret") } : {}),
+          ...(storeSetup ? { enrollment_code: data.get("enrollmentCode"), trust_confirmed: data.has("trustConfirmed") } : {}),
         });
         await refresh();
       }}>
@@ -71,6 +74,17 @@ export function Login({ enroll, refresh, notice }: {
           maxLength={64} pattern={"[A-Za-z0-9_.\\-]{3,64}"} /></label>
         <label>Password<input name="password" type="password" required minLength={enroll ? 12 : 1}
           maxLength={128} autoComplete={enroll ? "new-password" : "current-password"} /></label>
+        {enroll && !storeSetup && <label>Owner setup code<input name="setupSecret" type="password" required maxLength={128}
+          autoComplete="off" /></label>}
+        {storeSetup && <>
+          <dl className="network-facts">
+            <div><dt>Master address</dt><dd className="wrap-id">{storeSetup.address}</dd></div>
+            <div><dt>Master CA fingerprint</dt><dd className="wrap-id">{storeSetup.fingerprint}</dd></div>
+          </dl>
+          <label>Enrollment code<input name="enrollmentCode" type="password" required minLength={43} maxLength={43}
+            autoComplete="off" /></label>
+          <label className="check"><input name="trustConfirmed" type="checkbox" required />I verified the Master address and CA fingerprint with the owner.</label>
+        </>}
       </Form>
       {!enroll && <button type="button" onClick={() => setRecover(true)}>Recover owner account</button>}
     </article>

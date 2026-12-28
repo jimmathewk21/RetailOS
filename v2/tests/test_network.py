@@ -204,9 +204,21 @@ class NetworkTests(unittest.TestCase):
                 for i, published in enumerate(ends):
                     unauthenticated = Client(published, self.key)
                     self.call(unauthenticated, "/network/enroll", "POST", {"code": codes[i]["code"]}, 401)
-                    store = self.owner(published, f"store-owner-{i}", REPLACEMENT)
+                    store = Client(published, self.key)
+                    credentials = {"username": f"store-owner-{i}", "password": REPLACEMENT}
+                    self.call(store, "/auth/enroll", "POST", {**credentials, "setup_secret": None}, 403)
+                    self.call(store, "/auth/enroll", "POST", {**credentials,
+                              "setup_secret": "wrong-local-code", "enrollment_code": codes[i]["code"],
+                              "trust_confirmed": True}, 422)
+                    self.call(store, "/auth/enroll", "POST", {**credentials,
+                              "enrollment_code": codes[i]["code"], "trust_confirmed": False}, 403)
+                    self.call(store, "/auth/enroll", "POST", {**credentials,
+                              "enrollment_code": secrets.token_urlsafe(32), "trust_confirmed": True}, 403)
+                    self.assertIsNone(self.call(store, "/auth/state")["user"])
                     started = perf_counter()
-                    result = self.call(store, "/network/enroll", "POST", {"code": codes[i]["code"]})
+                    self.call(store, "/auth/enroll", "POST", {**credentials,
+                              "enrollment_code": codes[i]["code"], "trust_confirmed": True}, 201)
+                    result = self.call(store, "/network/check", "POST")
                     timings.append((perf_counter() - started) * 1000)
                     self.assertEqual(result["assignment"]["store_id"], shops[i])
                     self.assertTrue(result["connected"])
@@ -246,8 +258,10 @@ class NetworkTests(unittest.TestCase):
             rogue = {**trust_settings, "RETAILOS_MASTER_CA": str(untrusted),
                      "RETAILOS_MASTER_CA_SHA256": hashlib.sha256(untrusted.read_bytes()).hexdigest()}
             with running(self.base / "untrusted-store", RETAILOS_DESKTOP_KEY=self.key, **rogue) as local_store:
-                store = self.owner(local_store)
-                self.call(store, "/network/enroll", "POST", {"code": secrets.token_urlsafe(32)}, 502)
+                store = Client(local_store, self.key)
+                self.call(store, "/auth/enroll", "POST", {"username": "local-owner", "password": PASSWORD,
+                          "enrollment_code": secrets.token_urlsafe(32), "trust_confirmed": True}, 502)
+                self.assertIsNone(self.call(store, "/auth/state")["user"])
         with running(master_dir, RETAILOS_DESKTOP_KEY=self.key, **server_settings) as local:
             self.assertEqual(remote("/heartbeat", "POST", token=token)[0], 200)
             with running(self.base / "store-a", RETAILOS_DESKTOP_KEY=self.key, **trust_settings) as local_store:

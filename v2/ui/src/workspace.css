@@ -1,12 +1,13 @@
 :root {
   font-family: "Segoe UI", system-ui, sans-serif; color: #172833; background: #f4f5f1;
-  --ink: #172833; --muted: #4f5e66; --line: #d9e1df; --navy: #10212c; --emerald: #17604e;
+  --ink: #172833; --muted: #4f5e66; --line: #d9e1df; --navy: #10243b; --emerald: #17604e;
   --header-height: 4.25rem;
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
 .brand { font-size: 1.25rem; font-weight: 700; letter-spacing: -.045em; }
-.brand-mark { display: grid; place-items: center; width: 2rem; height: 2rem; flex: none; border-radius: .6rem; background: #bfe8d5; color: #153c32; font-weight: 760; }
+.brand-mark { display: block; width: 2rem; height: 2rem; flex: none; }
+.sidebar-brand { margin: 0 auto .7rem; outline: 1px solid #64748b; border-radius: .5rem; }
 section { max-width: 56rem; margin: clamp(2rem, 7vh, 5rem) auto; padding: 0 1.5rem; }
 h1 { font-size: clamp(2rem, 4vw, 3.15rem); line-height: 1.06; font-weight: 680; letter-spacing: -.055em; margin: 0 0 1.3rem; }
 article { padding: clamp(1rem, 2vw, 1.65rem); border: 1px solid var(--line); border-radius: 1rem; background: #fff; box-shadow: 0 3px 12px #192f3610; }
@@ -53,7 +54,7 @@ nav { display: grid; gap: .25rem; margin-bottom: 1.2rem; }
 nav button { display: flex; align-items: center; gap: .6rem; margin: 0; color: var(--ink); background: transparent; text-align: left; }
 nav button[aria-current], nav button:hover:not(:disabled) { background: #deeee6; }
 .shell aside nav button { color: #dce8eb; min-height: 2.5rem; font-size: .91rem; }
-.shell aside nav button[aria-current], .shell aside nav button:hover { background: #24463f; color: #e5faed; }
+.shell aside nav button[aria-current], .shell aside nav button:hover { background: #1c3d4b; color: #2dd4bf; }
 .shell-collapsed aside nav button { justify-content: center; padding-inline: 0; }
 .shell-collapsed aside nav span { display: none; }
 .content { width: 100%; max-width: 88rem; margin: 0 auto; padding: clamp(1rem, 2.4vw, 2rem); min-width: 0; }

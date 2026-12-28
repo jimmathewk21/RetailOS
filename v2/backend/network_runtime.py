@@ -4,6 +4,7 @@ from contextlib import closing
 from uuid import uuid4
 
 from .synthetic_workspace import safe_path
+from .owner_setup import FILENAME
 
 
 class Runtime:
@@ -24,7 +25,7 @@ class Runtime:
                 safe_path(directory / name)
         if not operational.exists():
             if self.mode != "standalone":
-                allowed = {"workspace.lock", "desktop-profile", "profile", "backend.log", "backend.log.1"}
+                allowed = {"workspace.lock", "desktop-profile", "profile", "backend.log", "backend.log.1", FILENAME}
                 if any(file.name not in allowed for file in directory.iterdir()):
                     raise ValueError("Select an empty dedicated directory for the network runtime")
             return
