@@ -29,7 +29,7 @@ MANIFEST = "manifest.json"
 MAX_DATABASE = 128 * 1024 * 1024
 MAX_ARCHIVE = MAX_DATABASE + 8192
 FORMAT = 1
-LEGACY_VERSIONS = (8, 9, 10, 11)
+LEGACY_VERSIONS = (8, 9, 10, 11, 12)
 log = logging.getLogger("retailos")
 
 
@@ -206,6 +206,10 @@ class Recovery:
                 return
             raise
         try:
+            from .notifications import invalidate_after_restore
+
+            with self.storage.transaction() as db:
+                invalidate_after_restore(db)
             warehouse.publish()
         except Exception:
             # Publication is transactional. If the restored data cannot be published,

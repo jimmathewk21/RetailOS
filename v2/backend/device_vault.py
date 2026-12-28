@@ -35,8 +35,8 @@ def dpapi(data, protect):
 
 
 class Vault:
-    def __init__(self, directory):
-        self.path = directory / "network-device.dpapi"
+    def __init__(self, directory, *, filename="network-device.dpapi"):
+        self.path = directory / filename
 
     def load(self):
         if not safe_path(self.path):

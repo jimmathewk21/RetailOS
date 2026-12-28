@@ -13,6 +13,7 @@ from .decision_schema import DECISION_MIGRATION
 from .network_schema import NETWORK_MIGRATION
 from .sync_schema import SYNC_MIGRATION
 from .intelligence_schema import INTELLIGENCE_MIGRATION
+from .notification_schema import NOTIFICATION_MIGRATION
 
 
 # Each entry is an immutable, ordered migration, applied in one transaction.
@@ -89,6 +90,7 @@ MIGRATIONS = (
     NETWORK_MIGRATION,
     SYNC_MIGRATION,
     INTELLIGENCE_MIGRATION,
+    NOTIFICATION_MIGRATION,
 )
 
 

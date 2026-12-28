@@ -29,6 +29,7 @@ from .network_api import Master
 from .network_client import StoreClient
 from .network_runtime import Runtime
 from .network_transport import NetworkListener
+from .notifications import Notifications, notifications_router
 from .ingestion import ingestion_router
 from .orders import orders_router
 from .pos import pos_router
@@ -71,6 +72,7 @@ def create_app(settings: Settings, workspace=None):
     trainer = Trainer(storage, network=master is not None, synthetic_end=dates["end"] if dates else None)
     automation = DecisionAutomation(storage, network=master is not None)
     recovery = Recovery(storage)
+    notifications = Notifications(storage, network=master is not None) if (standalone and not sandbox) or master else None
     synthetic = SyntheticJobs(workspace)
     desktop_key = os.environ.get("RETAILOS_DESKTOP_KEY", "")
 
@@ -107,6 +109,9 @@ def create_app(settings: Settings, workspace=None):
                     tasks.append(asyncio.create_task(automation.loop(stopped)))
                 if store_sync:
                     tasks.append(asyncio.create_task(store_sync.loop(stopped)))
+                if notifications:
+                    notifications.initialize()
+                    tasks.append(asyncio.create_task(notifications.loop(stopped)))
                 event("backend.ready")
                 yield
             finally:
@@ -127,6 +132,8 @@ def create_app(settings: Settings, workspace=None):
     app.state.storage = storage
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1"])
     app.include_router(accounts_router(storage, workspace.mode, dates, settings.mode))
+    if notifications:
+        app.include_router(notifications_router(storage, notifications))
     if master:
         for router in (master_admin(storage, master, listener, warehouse), catalog_router(storage, mode="master"),
                        warehouse_router(storage, warehouse), analytics_router(storage, network=True),

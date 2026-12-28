@@ -644,7 +644,7 @@ launch({ show: false, onFailure: fail }).then(async ({ window, origin }) => {
       throw Error("Restore did not schedule: " + document.body.innerText.slice(-300));
     })()`);
   } else {
-    assert.match(result.text, /SQLite · schema 12/);
+    assert.match(result.text, /SQLite · schema 13/);
     assert.match(result.text, /DuckDB · connected/);
     assert.ok(result.cookieHidden);
     assert.ok(result.staffLimited);

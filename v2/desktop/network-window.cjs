@@ -140,6 +140,11 @@ async function verifyNetworkWindow(window, phase, captureView, downloadTo) {
         await wait(() => text("Review task policy") && text("Evaluate intelligence now"));
         click("Evaluate intelligence now");
         await wait(() => text("created 0") && text("Human approval"));
+        click("WhatsApp");
+        await wait(() => text("Automatic delivery disabled") && document.querySelector("[name=sampleStore]")?.options.length > 1);
+        chooseFirst("sampleStore");
+        click("Run notification simulation");
+        await wait(() => text("Simulation recorded. No external delivery.") && text("Simulation sample"));
         click("Network");
         await wait(() => text("Revoke device"));
       `);

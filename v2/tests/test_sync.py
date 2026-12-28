@@ -216,6 +216,9 @@ class SynchronizationTests(unittest.TestCase):
             self.call(master, "/stores/" + shop_a + "/inventory/movements", "POST", {}, 404)
             self.call(a, "/synthetic", expected=404)
             self.call(a, "/decisions/intelligence", expected=404)
+            self.call(a, "/whatsapp", expected=404)
+            self.assertEqual(self.call(master, "/whatsapp")["policy"]["provider"], "simulate")
+            self.assertEqual(self.remote("/api/whatsapp")[0], 404)
             self.call(a, "/workspace/backup", expected=404)
             self.assertEqual(self.remote("/api/products")[0], 404)
             self.call(a, "/users", "POST", {"username": "analyst-a", "password": PASSWORD, "role": "analyst",

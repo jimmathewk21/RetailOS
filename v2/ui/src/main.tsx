@@ -13,6 +13,7 @@ import { Inventory } from "./stock";
 import { Backups } from "./backups";
 import { Dashboard } from "./dashboard";
 import { MasterNetwork, StoreNetwork } from "./network";
+import { Notifications } from "./notifications";
 import { DataState, useData } from "./retail-shared";
 import "./workspace.css";
 
@@ -28,6 +29,7 @@ const icons: Record<string, string> = {
   Analytics: "M3 3v18h18 M8 16v-4 M13 16V7 M18 16V4",
   AI: "M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z",
   "Decision Centre": "M5 4h14v17H5z M9 12l2 2 4-5",
+  WhatsApp: "M21 11.5a9 9 0 0 1-13 8l-5 1 1-5A9 9 0 1 1 21 11.5z M8 11h8",
   Account: "M15 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M5 21v-3a7 5 0 0 1 14 0v3",
   Users: "M12 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M3 21v-3a6 5 0 0 1 12 0v3 M17 5a3 3 0 1 1 0 6 M17 14a4 4 0 0 1 4 4v3",
   Backups: "M3 8h18v12H3z M7 8V4h10v4 M9 13h6",
@@ -178,10 +180,12 @@ function Workspace() {
           ...(isStore && identity?.store_ready && (permission("retail.read") || permission("analytics.read")) ? ["Inventory", "Orders"] : []),
           ...(isMaster && permission("analytics.read") ? ["Analytics"] : []),
           ...(isMaster && permission("ai.read") ? ["AI"] : []),
-          ...(isMaster && permission("decisions.read") ? ["Decision Centre"] : []), "Account"]
+          ...(isMaster && permission("decisions.read") ? ["Decision Centre"] : []),
+          ...(isMaster && permission("notifications.read") ? ["WhatsApp"] : []), "Account"]
           : ["Overview", "Products", "Stores", ...(permission("retail.read") ? ["Customers"] : []),
           "Inventory", "Orders", ...(owner ? ["Data Hub"] : []), ...(permission("analytics.read") ? ["Analytics"] : []),
           ...(permission("ai.read") ? ["AI"] : []), ...(!sandbox && permission("decisions.read") ? ["Decision Centre"] : []),
+          ...(!sandbox && permission("notifications.read") ? ["WhatsApp"] : []),
           "Account", ...(owner ? sandbox ? ["Users"] : ["Users", "Backups"] : [])]).map(item)}</nav>
       </aside>
       <section className="content">
@@ -220,6 +224,7 @@ function Workspace() {
           : page === "AI" && permission("ai.read") ? <Predictive owner={owner} network={isMaster} />
           : page === "Decision Centre" && permission("decisions.read")
             ? <Decisions owner={owner} manager={permission("decisions.manage")} network={isMaster} />
+          : page === "WhatsApp" && permission("notifications.read") ? <Notifications owner={owner} />
           : page === "Backups" && owner ? <Backups />
           : <>
           <h1>{page}</h1>
