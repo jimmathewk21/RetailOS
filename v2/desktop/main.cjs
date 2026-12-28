@@ -8,7 +8,7 @@ if (networkMode && !process.env.RETAILOS_DATA_DIR) {
   fatal(new Error("Master and Store require a dedicated RETAILOS_DATA_DIR."));
 } else if (app.isPackaged || networkMode) {
   const data = process.env.RETAILOS_DATA_DIR ||
-    path.join(process.env.LOCALAPPDATA || app.getPath("appData"), "RetailOS", "v2");
+    path.join(process.env.LOCALAPPDATA || app.getPath("appData"), "RetailOS", app.getVersion().includes("-") ? "v2-preview" : "v2");
   if (!path.isAbsolute(data)) {
     fatal(new Error("The RetailOS data directory must be an absolute path."));
   } else {

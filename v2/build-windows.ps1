@@ -47,6 +47,7 @@ $previousBuilderCache = $env:ELECTRON_BUILDER_CACHE
 $previousCompression = $env:ELECTRON_BUILDER_COMPRESSION_LEVEL
 
 Push-Location $PSScriptRoot
+$buildTimer = [Diagnostics.Stopwatch]::StartNew()
 try {
     $builderPython = Join-Path $PSScriptRoot '.venv/Scripts/python.exe'
     if (-not (Test-Path -LiteralPath $builderPython) -or
@@ -108,8 +109,11 @@ try {
     if (@($installer).Count -ne 1) { throw 'The build did not produce exactly one installer.' }
     [pscustomobject]@{
         Path = $installer.FullName
+        Version = (Get-Content -LiteralPath 'package.json' -Raw | ConvertFrom-Json).version
+        BuildSeconds = [Math]::Round($buildTimer.Elapsed.TotalSeconds, 3)
         Bytes = $installer.Length
         SHA256 = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        Signature = [string](Get-AuthenticodeSignature -LiteralPath $installer.FullName).Status
     } | ConvertTo-Json | Tee-Object -FilePath (Join-Path $runDirectory 'installer.json')
 } finally {
     $env:RETAILOS_BUILD_RUN = $previousRun

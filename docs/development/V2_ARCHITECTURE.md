@@ -25,6 +25,8 @@ To run diagnostics without Electron, use `.\.venv\Scripts\python.exe -m backend`
 
 ## Windows distribution
 
+The 2.1 preview configuration gives the installer a separate app identity and uses explicit launch profiles and dedicated data directories. [Preview setup and qualification](STAGE_R.md)
+
 From the prepared `v2` build environment, run `npm.cmd run build:windows`. Electron Builder packages the application entry points in ASAR, includes the compiled React renderer and a hash-verified CPython 3.14.11 x64 embeddable runtime, then builds an unsigned per-user NSIS installer. The build stages only backend Python modules and locked runtime wheels. V2's Python dependency lock and the original application's locks remain unchanged. The installer build dependencies are pinned in V2's npm lock.
 
 The app runs from its installed resources with a direct, loopback-only bundled backend and a per-launch desktop key. It uses `%LOCALAPPDATA%\RetailOS\v2` for business data, with `desktop-profile` for Electron state. The developer and packaged launches use the same default business database path. Close the running app before using another launcher or upgrading. The installer keeps this data directory and does not require system Python or Node.js. The app disables production DevTools and unused Electron fuses and validates the ASAR archive at load. Startup and shutdown events are in `desktop-profile\desktop.log`, and backend events are in `backend.log` under the workspace.
@@ -207,6 +209,8 @@ Owner-enabled automation is off by default and uses a 300-second interval until 
 For a disposable demonstration, load, publish and train the **AI** demo first. In **Decision Centre → Automation**, set the proposal quantity limit to two units so the first receipt leaves unmet demand. Add a synthetic supplier, create a Hill replenishment proposal, approve it with a reason and explicitly execute it. The execution receipt shows zero inventory change. In **Purchase orders**, receive both units and check the ledger reference. Return to **AI** to publish and train again. Open a Hill **Immediate internal transfer** from Coast, approve and execute it as owner, then publish from **Data Hub**. Verify that Hill increased by two, Coast decreased by two and combined stock stayed constant. The AI demo loader is repeat-safe; existing evaluated, approved and executed records remain in history.
 
 ## Workspace recovery
+
+Schema 13 adds WhatsApp policy, protected recipient numbers, a durable outbox and delivery history. A Standalone restore preserves that history and requires new consent and verification before the worker can dispatch. [Notification delivery and recovery](STAGE_W.md)
 
 After first enrollment, an owner can open **Account → Offline owner recovery**, enter the current password and save the generated credential offline. Each owner can have one 256-bit random credential at a time. The database stores its SHA-256 digest. **Recover owner account** on the sign-in screen resets only the active owner who issued that credential, consumes it, revokes that owner's sessions and records the recovery in the audit log. Existing databases gain the feature through schema 8 and require an authenticated owner to issue a credential. There is no fallback if all owner passwords and previously issued credentials are lost.
 

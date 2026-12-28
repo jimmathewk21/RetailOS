@@ -1,5 +1,7 @@
 # RetailOS V2 2.0.0 Windows release candidate
 
+This record applies to the original 2.0.0 build. The separate 2.1 preview candidate uses a different Windows app identity and workspace. [Preview installation and qualification](STAGE_R.md)
+
 ## Install and start
 
 1. Use a Windows x64 PC. Close any running RetailOS window and back up an existing V2 workspace before upgrading.
