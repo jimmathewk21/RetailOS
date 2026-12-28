@@ -27,30 +27,7 @@ To launch the workspace, use `v2/launch-windows.ps1` with the installed executab
 
 ## Owner-executed publication plan
 
-The accepted Network checkpoint is `a85ec502e86a77a578a3168f1123e14149a72cc9`. Before Stage P, `origin/main` contained 58 reachable commits and the Network branch 69. All 58 are common and 11 are additional on Network. Git identifies `jimmathewk21` and `Ramkiran` on `main`, with the 11 added commits attributed to `jimmathewk21`. The reported 133 metric is unidentified. GitHub profile activity and repository contributor statistics use different scopes. Owners can verify their GitHub account includes the appropriate commit email and configure future commits accordingly. Archive the original Network ref before a squash merge, which adds a consolidated commit to `main` and preserves the original series on its own branch. [GitHub profile contribution criteria](https://docs.github.com/en/account-and-profile/reference/profile-contributions-reference) · [Repository contributor statistics](https://docs.github.com/en/repositories/viewing-activity-and-data-for-your-repository/viewing-a-projects-contributors)
-
-After owner acceptance, review and run these commands from the clean local checkout. They publish archives and the review branch. The legacy deployment and Streamlit branches retain separate histories.
-
-```powershell
-git fetch origin
-git status --short --branch
-git rev-list --left-right --count origin/main...origin/retailos-master-store-network
-git ls-remote --heads origin 'refs/heads/archive/*' refs/heads/retailos-final-polish
-git push origin 'retailos-v2-baseline^{}:refs/heads/archive/hackathon' '18e5d10:refs/heads/archive/v2.0' '7d87749:refs/heads/archive/standalone' 'a85ec50:refs/heads/archive/network-rc1' '9e0db46:refs/heads/archive/deployment-app' '8d9ba06:refs/heads/archive/streamlit-dashboard'
-git push -u origin retailos-final-polish
-git ls-remote --heads origin 'refs/heads/archive/*' refs/heads/retailos-final-polish
-gh pr create --base main --head retailos-final-polish --title 'RetailOS Windows 2.1' --body 'Consolidate the qualified Windows release. Archive branches preserve the development history.'
-```
-
-Review the PR diff and status checks. Use GitHub **Squash and merge** once after approval. Then verify the new `origin/main` tree against the reviewed PR head, the archive tips and both historical tags. Keep `main` as the default branch. The commands above leave remote legacy refs in place.
-
-```powershell
-git fetch origin
-git diff --exit-code origin/main origin/retailos-final-polish
-git ls-remote --symref origin HEAD
-git ls-remote --heads origin 'refs/heads/archive/*'
-git show-ref --tags v2.0.0 retailos-v2-baseline
-```
+Stage P2 supersedes the publication plan. The owner chose one normal merge to preserve the development commits in `main`. The verified starting counts were 58 commits on `main` and 69 on Network. The reported 133 contributions metric remains unidentified. [Current archive and merge commands](STAGE_P2.md#owner-publication-commands)
 
 ## Qualification
 

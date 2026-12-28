@@ -1,6 +1,6 @@
 # RetailOS 2.0 project status
 
-RetailOS V2 targets a functional, installable Windows desktop application by December 30, 2026, with December 31 reserved for emergencies. New implementation lives under `v2/` on `retailos-v2`. The annotated `retailos-v2-baseline` tag preserves the original prototype at `18c919f1eaa9525678d90260af0f70e568f66400`.
+RetailOS V2 is the Windows desktop application under `v2/`. The consolidation branch is `retailos-final-polish`. The annotated `retailos-v2-baseline` tag preserves the original prototype at `18c919f1eaa9525678d90260af0f70e568f66400`.
 
 | Stage | Status | Deliverable |
 |---|---|---|
@@ -34,6 +34,7 @@ RetailOS V2 targets a functional, installable Windows desktop application by Dec
 | W | Simulation and adapter mocks verified locally | [WhatsApp notifications and consent](STAGE_W.md) |
 | R | Locally qualified release candidate, pending owner acceptance | [Windows 2.1.0-rc.1 Preview installation and qualification](STAGE_R.md) |
 | P | RC2 built and packaged runtimes verified. Installer acceptance pending | [Final product polish and release status](STAGE_P.md) |
+| P2 | Repository consolidation | [Removal manifest and publication plan](STAGE_P2.md) |
 
 The accelerated plan supersedes standalone 0E.7–0E.9. Stage H is the final accelerated stage. Advanced optimization, WhatsApp, conversational AI, macOS packaging and enterprise infrastructure are deferred.
 

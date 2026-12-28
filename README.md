@@ -47,4 +47,4 @@ Test with `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`, `npm.cm
 
 See the [changelog](CHANGELOG.md) and [project status](docs/development/PROJECT_STATUS.md). Treat unsigned previews as evaluation builds. Physical LAN deployment, independent Windows qualification, live WhatsApp delivery, network disaster recovery and real-world ML validation require separate evidence.
 
-The original hackathon contributors, `jimmathewk21` (Jim Mathew K) and `Ramkiran`, are credited in the preserved commit history. The baseline tag preserves the prototype. See the historical guide for its original setup and license note. [Baseline tag](https://github.com/jimmathewk21/RetailOS/tree/retailos-v2-baseline) · [Historical application guide](docs/HACKATHON_README.md)
+The original hackathon contributors, `jimmathewk21` (Jim Mathew K) and `Ramkiran`, are credited in the preserved commit history. The original application can be opened from historical refs. [Baseline tag](https://github.com/jimmathewk21/RetailOS/tree/retailos-v2-baseline) · [Historical setup guide](docs/HACKATHON_README.md) · [Repository consolidation](docs/development/STAGE_P2.md)

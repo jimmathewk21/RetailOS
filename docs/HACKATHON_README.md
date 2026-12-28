@@ -1,6 +1,6 @@
 # Original RetailOS hackathon guide
 
-The commands below are for the historical application and run from the repository root unless stated otherwise. For the current Windows desktop application, see the [RetailOS README](../README.md).
+The commands below require a historical checkout that contains the original application. Run them from that checkout's repository root unless stated otherwise. [Original baseline](https://github.com/jimmathewk21/RetailOS/tree/retailos-v2-baseline) · [Current RetailOS README](../README.md)
 
 ## Intelligent Retail Analytics Platform
 
